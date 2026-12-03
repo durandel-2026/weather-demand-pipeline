@@ -9,7 +9,7 @@ import pytest
 pl = pytest.importorskip("polars")
 
 from wdp import rules  # noqa: E402
-from wdp.clean import clean_demand, clean_weather  # noqa: E402
+from wdp.clean import clean_demand, clean_weather, latest_pulls  # noqa: E402
 
 
 def ts(h):
@@ -88,3 +88,27 @@ def test_demand_short_row_goes_to_quarantine_with_its_reason():
     assert clean.height + quar.height == df.height  # nothing lost
     assert quar["reject_reason"].to_list() == [rules.SHORT_ROW]  # not NULL_TIMESTAMP
     assert "parse_reject_reason" not in clean.columns
+
+
+def test_latest_pulls_keeps_newest_per_file_and_leaves_disk_alone(tmp_path):
+    names = [
+        "PUB_Demand__20261201T000000Z.csv",
+        "PUB_Demand__20261203T000000Z.csv",       # newest PUB_Demand
+        "PUB_Demand_2026__20261202T000000Z.csv",  # different file, only pull
+    ]
+    paths = []
+    for n in names:
+        (tmp_path / n).write_text("x")
+        paths.append(tmp_path / n)
+    kept = latest_pulls(paths)
+    assert [p.name for p in kept] == ["PUB_Demand_2026__20261202T000000Z.csv",
+                                      "PUB_Demand__20261203T000000Z.csv"]
+    assert all(p.exists() for p in paths)  # raw files are never deleted
+
+
+def test_latest_pulls_same_stem_in_different_folders_are_separate(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(); b.mkdir()
+    pa, pb = a / "2024__20261201T000000Z.json", b / "2024__20261201T000000Z.json"
+    pa.write_text("x"); pb.write_text("x")
+    assert len(latest_pulls([pa, pb])) == 2  # two stations, same year

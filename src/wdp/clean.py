@@ -17,6 +17,28 @@ from .ieso_parse import parse_ieso_csv
 pl.Config.set_tbl_formatting("ASCII_MARKDOWN")
 
 
+def latest_pulls(paths) -> list:
+    """Keep only the newest pull of each raw file; never touches the files themselves.
+
+    Raw names are '<stem>__<received_at>.<ext>' (received_at like 20261203T024513Z,
+    which sorts correctly as text). Re-pulling the same file gives the same rows
+    again, which would otherwise all be quarantined as DUPLICATE_KEY. Older pulls stay
+    on disk for revision checks; they are just not cleaned.
+    """
+    latest = {}
+    for p in paths:
+        stem, _, received_at = p.stem.rpartition("__")
+        key = (p.parent, stem)
+        if key not in latest or received_at > latest[key][0]:
+            latest[key] = (received_at, p)
+    keep = sorted(p for _, p in latest.values())
+    skipped = sorted(set(paths) - set(keep))
+    if skipped:
+        print(f"using latest pull only; skipping {len(skipped)} older pull(s): "
+              + ", ".join(p.name for p in skipped))
+    return keep
+
+
 ECCC_RAW_SCHEMA = {
     "station_id": pl.Utf8,
     "station_name": pl.Utf8,
@@ -126,7 +148,7 @@ def main() -> None:
     config.CLEAN.mkdir(parents=True, exist_ok=True)
     config.QUARANTINE.mkdir(parents=True, exist_ok=True)
 
-    eccc_files = sorted((config.RAW / "eccc").rglob("*.json"))
+    eccc_files = latest_pulls(sorted((config.RAW / "eccc").rglob("*.json")))
     w_clean, w_quar = clean_weather(eccc_to_frame(eccc_files))
     w_clean.write_parquet(config.CLEAN / "weather.parquet")
     w_quar.write_parquet(config.QUARANTINE / "weather.parquet")
@@ -135,7 +157,7 @@ def main() -> None:
         print(w_quar.group_by("reject_reason").len().sort("len", descending=True))
 
     rows = []
-    for p in sorted((config.RAW / "ieso").glob("*.csv")):
+    for p in latest_pulls(sorted((config.RAW / "ieso").glob("*.csv"))):
         rows.extend(parse_ieso_csv(p))
     if not rows:
         raise SystemExit("No IESO rows found. Run `make ingest` first.")
