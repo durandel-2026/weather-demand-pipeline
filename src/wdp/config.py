@@ -20,6 +20,7 @@ PRIMARY_STATION = "6158355"
 # --- IESO ---
 # Latest file: verified on the Data Directory page.
 IESO_LATEST_URL = "https://reports-public.ieso.ca/public/Demand/PUB_Demand.csv"
-# Yearly file pattern: UNVERIFIED. Open https://reports-public.ieso.ca/public/Demand/
-# in a browser and check the real file names before using --years.
+# Yearly file pattern: verified against the directory listing (2026-12-02). Files exist
+# for 2002..2026. The listing also has versioned copies (PUB_Demand_{year}_v{n}.csv);
+# we pull the unversioned name.
 IESO_YEAR_URL = "https://reports-public.ieso.ca/public/Demand/PUB_Demand_{year}.csv"
