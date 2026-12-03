@@ -30,6 +30,7 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 | 3. Profile | `make profile` | `src/wdp/profile.py` |
 | 5. Model and test | `make dbt` | `dbt_project/` |
 | 6. Cross-check (Polars vs SQL) | `make crosscheck` | `src/wdp/crosscheck.py` |
+| 7. Calendar baseline | `python -m wdp.baseline` | `src/wdp/baseline.py`, `modeling.py`, `split.py` |
 
 ## Run it
 
@@ -96,14 +97,34 @@ Before the duplicate-file rule (see Decisions), the demand quarantine showed 16,
 
 ## Results
 
-(Baseline vs baseline + weather, time-based split. Raw vs cleaned weather sensitivity.)
+How the test is set up: the model learns from 2015-2022 and is scored on 2023-2025, which it has never seen (time-based split, `src/wdp/config.py: TEST_START_UTC`). Scores are RMSE and MAE in MW and R-squared on the test years. R-squared is the share of the hour-to-hour variation in test-year demand that the model accounts for. It describes how well the model fits, not what causes demand.
+
+| Model | Test hours | RMSE (MW) | MAE (MW) | R-squared |
+|---|---|---|---|---|
+| Always predict the training average (floor) | 26,274 | 2,421 | 1,915 | -0.079 |
+| **Calendar baseline** (weekday x hour x holiday) | 26,274 | 1,836 | 1,424 | 0.379 |
+
+Run with `python -m wdp.baseline` after `dbt build`. Calendar baseline: the average demand for each weekday, hour and holiday combination in the training years. No combination in the test years was missing from training.
+
+Reading the baseline:
+- Weekday, hour and holiday explain about 38% of the variation in demand in 2023-2025, and a typical hourly prediction is off by about 1,400 MW (about 9% of the average demand of roughly 16,000 MW).
+- The floor scores below zero because demand level moved after the training years. Mean demand was about 15,000-15,700 MW in each of 2015-2022 but 16,000 MW in 2024 and 16,600 MW in 2025. A model trained on 2015-2022 cannot know about that rise, so part of every model's error here is a level shift, not a weather effect.
+- The baseline has no month or season in it, by design (the question is what weather adds beyond hour, weekday and holiday). Weather and season move together, so a weather model will partly pick up seasonal effects. Keep that in mind when reading the gain.
+
+Still to do: baseline plus weather (heating and cooling degrees) on the same test hours, then raw versus cleaned weather.
 
 ## Limitations
 
-(Explanatory power, not causation. One city's weather for a province. Station coverage. Holiday handling.)
+- Explanatory power, not causation. These scores say how well a model fits unseen years, not why demand moves.
+- One city's weather stands in for a whole province. Toronto is the largest load centre but not all of Ontario.
+- One station (Toronto City). 304 of 96,432 hours (0.3%) have no clean temperature and are not in the model.
+- Holidays are the 9 statutory Ontario holidays on their actual dates. Civic Holiday, Easter Monday and weekend substitute days are not flagged, and nearby "bridge" days are not either.
+- 2020 (the pandemic) stays in the training years and is not treated specially.
+- The 2026 demand (8,041 hours) is not used because there is no 2026 weather.
+- Demand level rose in 2024-2025 (see Results), which the model cannot learn from 2015-2022.
 
 ## Next steps
 
-- Holiday table as a dbt seed, then add to the baseline.
-- Analysis notebook: baseline, add degree-days, time-based split, sensitivity on raw vs cleaned.
+- Add heating and cooling degrees to the baseline and compare on the same test hours.
+- Sensitivity: raw versus cleaned weather.
 - Optional: point-in-time snapshots, only if profiling shows revisions.
