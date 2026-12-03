@@ -9,7 +9,9 @@ import pytest
 pl = pytest.importorskip("polars")
 
 from wdp import rules  # noqa: E402
-from wdp.clean import clean_demand, clean_weather, latest_pulls  # noqa: E402
+from wdp.clean import (  # noqa: E402
+    clean_demand, clean_weather, drop_latest_file_if_year_file_present, latest_pulls,
+)
 
 
 def ts(h):
@@ -112,3 +114,30 @@ def test_latest_pulls_same_stem_in_different_folders_are_separate(tmp_path):
     pa, pb = a / "2024__20261201T000000Z.json", b / "2024__20261201T000000Z.json"
     pa.write_text("x"); pb.write_text("x")
     assert len(latest_pulls([pa, pb])) == 2  # two stations, same year
+
+
+def _ieso_file(folder, name, year):
+    """Write a minimal IESO file: two backslashes start each comment line, as in real files."""
+    bs = "\\" * 2
+    lines = [
+        f"{bs}Hourly Demand Report,,,",
+        f"{bs}Created at x,,,",
+        f"{bs}For {year},,,",
+        "Date,Hour,Market Demand,Ontario Demand",
+    ]
+    p = folder / name
+    p.write_text("\n".join(lines) + "\n")
+    return p
+
+
+def test_pub_demand_skipped_when_same_year_file_present(tmp_path):
+    latest = _ieso_file(tmp_path, "PUB_Demand__20261203T000000Z.csv", 2026)
+    yearly = _ieso_file(tmp_path, "PUB_Demand_2026__20261203T000000Z.csv", 2026)
+    assert drop_latest_file_if_year_file_present([latest, yearly]) == [yearly]
+    assert latest.exists()  # raw file is never deleted
+
+
+def test_pub_demand_kept_when_no_yearly_file_for_its_year(tmp_path):
+    latest = _ieso_file(tmp_path, "PUB_Demand__20261203T000000Z.csv", 2026)
+    other = _ieso_file(tmp_path, "PUB_Demand_2025__20261203T000000Z.csv", 2025)
+    assert drop_latest_file_if_year_file_present([latest, other]) == [latest, other]

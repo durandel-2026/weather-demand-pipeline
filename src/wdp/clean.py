@@ -7,6 +7,7 @@ Outputs (data/clean and data/quarantine):
 Run: python -m wdp.clean
 """
 import json
+import re
 
 import polars as pl
 
@@ -36,6 +37,30 @@ def latest_pulls(paths) -> list:
     if skipped:
         print(f"using latest pull only; skipping {len(skipped)} older pull(s): "
               + ", ".join(p.name for p in skipped))
+    return keep
+
+
+def drop_latest_file_if_year_file_present(paths) -> list:
+    """Skip PUB_Demand.csv when the yearly file for the same year is also present.
+
+    PUB_Demand.csv is IESO's "current year" file and is byte-identical to
+    PUB_Demand_<year>.csv, so cleaning both quarantines a full extra copy as
+    DUPLICATE_KEY. The year comes from the file's own "For <year>" comment line (the
+    third line), so nothing is guessed. If the yearly file is absent, PUB_Demand.csv is
+    kept. Raw files are never touched. Decision recorded in README.md ("Decisions").
+    """
+    have_year_file = {p.name.split("__")[0] for p in paths}
+    keep, skipped = [], []
+    for p in paths:
+        if p.name.split("__")[0] == "PUB_Demand":
+            m = re.search(r"^\\+For (\d{4})", p.read_text(encoding="utf-8-sig"), re.MULTILINE)
+            if m and f"PUB_Demand_{m.group(1)}" in have_year_file:
+                skipped.append(p)
+                continue
+        keep.append(p)
+    if skipped:
+        print("skipping " + ", ".join(p.name for p in skipped)
+              + ": same year is in the yearly file")
     return keep
 
 
@@ -157,7 +182,9 @@ def main() -> None:
         print(w_quar.group_by("reject_reason").len().sort("len", descending=True))
 
     rows = []
-    for p in latest_pulls(sorted((config.RAW / "ieso").glob("*.csv"))):
+    ieso_files = drop_latest_file_if_year_file_present(
+        latest_pulls(sorted((config.RAW / "ieso").glob("*.csv"))))
+    for p in ieso_files:
         rows.extend(parse_ieso_csv(p))
     if not rows:
         raise SystemExit("No IESO rows found. Run `make ingest` first.")
