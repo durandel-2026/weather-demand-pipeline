@@ -24,3 +24,5 @@ models:
         tests: [not_null, unique]
       - name: temp_c
         tests: [not_null]
+      - name: is_holiday
+        tests: [not_null]
