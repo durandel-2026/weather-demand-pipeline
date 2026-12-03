@@ -13,6 +13,21 @@ import polars as pl
 from . import config, rules
 from .ieso_parse import parse_ieso_csv
 
+# ASCII tables: the default box-drawing characters crash on a Windows (cp1252) console.
+pl.Config.set_tbl_formatting("ASCII_MARKDOWN")
+
+
+ECCC_RAW_SCHEMA = {
+    "station_id": pl.Utf8,
+    "station_name": pl.Utf8,
+    "utc_raw": pl.Utf8,
+    "temp_c": pl.Float64,
+    "temp_flag": pl.Utf8,
+    "source_file": pl.Utf8,
+    "received_at": pl.Utf8,
+}
+
+
 def eccc_to_frame(paths) -> pl.DataFrame:
     rows = []
     for p in paths:
@@ -30,7 +45,9 @@ def eccc_to_frame(paths) -> pl.DataFrame:
             })
     if not rows:
         raise SystemExit("No ECCC rows found. Run `make ingest` first.")
-    df = pl.DataFrame(rows, schema_overrides={"temp_c": pl.Float64})
+    # Explicit schema: TEMP_FLAG is null in almost every row, so inference from the
+    # first rows picks type Null and then fails on the rare "M". TEMP mixes ints and floats.
+    df = pl.DataFrame(rows, schema=ECCC_RAW_SCHEMA)
     return df.with_columns(
         pl.col("utc_raw").cast(pl.Utf8).str.replace("T", " ").str.slice(0, 19)
         .str.to_datetime("%Y-%m-%d %H:%M:%S", time_zone="UTC", strict=False).alias("utc_ts")

@@ -8,6 +8,12 @@ import polars as pl
 
 from . import config
 
+# ASCII markdown tables: render in the .md report and print on a Windows (cp1252) console.
+pl.Config.set_tbl_formatting("ASCII_MARKDOWN")
+pl.Config.set_tbl_hide_dataframe_shape(True)
+pl.Config.set_tbl_rows(-1)  # a report must not elide rows with "..."
+pl.Config.set_tbl_hide_column_data_types(True)  # dtype labels like "datetime[μs]" also crash cp1252
+
 
 def section(title: str, df: pl.DataFrame) -> str:
     return f"\n## {title}\n\n{df}\n"
@@ -43,7 +49,7 @@ def main() -> None:
     out.append(section("Demand: quarantine reasons", dq.group_by("reject_reason").len().sort("len", descending=True)))
 
     text = "\n".join(out)
-    (config.DATA / "profile_report.md").write_text(text)
+    (config.DATA / "profile_report.md").write_text(text, encoding="utf-8")
     print(text)
 
 
