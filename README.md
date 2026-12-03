@@ -2,7 +2,7 @@
 
 A validated data pipeline that joins Environment and Climate Change Canada (ECCC) Toronto weather with IESO Ontario hourly demand, quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
 
-> Status: ingest, clean and profile have run against real data (ECCC 2015-2025, IESO 2015-2026). dbt models and the analysis have not been run yet. See "Assumptions to verify".
+> Status: ingest, clean, profile, dbt (15 of 15 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis has not been run yet. See "Assumptions to verify".
 
 ## The question
 
@@ -73,13 +73,26 @@ Raw files are never deleted or edited. Skipped files stay in `data/raw/` and the
 
 Trade-off: older pulls are not cleaned, so a revision check (assumption 5) has to compare the raw files directly, not the clean tables.
 
+**dbt runs in UTC (2026-12-03).** The first dbt build used the machine's time zone (America/Toronto). Each November the local 01:00-02:00 hour happens twice, and `date_trunc('hour', ...)` merged those two UTC hours, so the mart had 96,116 hours instead of 96,127 and 11 weather readings were matched to the wrong demand hour. The fix is `settings: TimeZone: UTC` in `dbt_project/profiles.yml`. The new test `assert_weather_hour_matches_observation` failed with 11 rows before the fix and passes after. The existing tests only checked ranges and nulls and did not catch this. After the fix the mart's hours are identical to the Polars join of the clean files.
+
 ## Data dictionary
 
 (Fill in after profiling.)
 
 ## Quarantine summary
 
-(Fill in from `data/profile_report.md`: rows rejected per reason, per source.)
+From the run on 2026-12-03 (`data/profile_report.md`):
+
+| Source | Rows read | Clean | Quarantined | Reason |
+|---|---|---|---|---|
+| ECCC Toronto City, 2015-2025 | 96,138 | 96,128 | 10 | `MISSING_VALUE` (no `TEMP`); 9 of the 10 have `TEMP_FLAG = "M"` |
+| IESO demand, 2015-2026 | 104,472 | 104,472 | 0 | none |
+
+Every other rule (`SENTINEL_VALUE`, `OUT_OF_RANGE`, `DUPLICATE_KEY`, `SHORT_ROW`, `NULL_TIMESTAMP`) rejected nothing on this data. Quarantined weather rows are kept in `data/quarantine/weather.parquet` with their `reject_reason`.
+
+Not a rejection, but a coverage gap: 294 more hourly weather observations do not exist in the ECCC download at all (304 of the 96,432 hours in 2015-2025 have no clean temperature). They cannot be quarantined because there is no row. The hourly mart has 96,127 hours (weather and demand both present); the one demand hour in the weather period with no row is 2025-05-01 hour-ending 1.
+
+Before the duplicate-file rule (see Decisions), the demand quarantine showed 16,082 rows. All were repeat copies of 2026 data, not bad values.
 
 ## Results
 
