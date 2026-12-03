@@ -31,7 +31,7 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 | 5. Model and test | `make dbt` | `dbt_project/` |
 | 6. Cross-check (Polars vs SQL) | `make crosscheck` | `src/wdp/crosscheck.py` |
 | 7. Calendar baseline | `python -m wdp.baseline` | `src/wdp/baseline.py`, `modeling.py`, `split.py` |
-| 8. Baseline vs baseline + weather | `python -m wdp.compare` | `src/wdp/compare.py`, `weather_model.py` |
+| 8. Baseline, + month, + weather, + both | `python -m wdp.compare` | `src/wdp/compare.py`, `weather_model.py`, `season.py` |
 | 9. Raw vs cleaned weather | `python -m wdp.raw_vs_clean` | `src/wdp/raw_vs_clean.py` |
 
 ## Run it
@@ -105,20 +105,24 @@ How the test is set up: the model learns from 2015-2022 and is scored on 2023-20
 |---|---|---|---|---|
 | Always predict the training average (floor) | 26,274 | 2,421 | 1,915 | -0.079 |
 | **Calendar baseline** (weekday x hour x holiday) | 26,274 | 1,836 | 1,424 | 0.379 |
-| **Calendar baseline + weather** (heating and cooling degrees) | 26,274 | 1,238 | 1,011 | 0.718 |
+| Calendar + month (season, no weather) | 26,274 | 1,487 | 1,112 | 0.593 |
+| Calendar + weather (heating and cooling degrees) | 26,274 | 1,238 | 1,011 | 0.718 |
+| **Calendar + month + weather** | 26,274 | 1,116 | 906 | 0.771 |
 
-Run with `python -m wdp.compare` (both models, same test hours) after `dbt build`. Calendar baseline: the average demand for each weekday, hour and holiday combination in the training years. No combination in the test years was missing from training.
+Run with `python -m wdp.compare` (all models, same test hours) after `dbt build`. Calendar baseline: the average demand for each weekday, hour and holiday combination in the training years. No combination in the test years was missing from training.
 
 Reading the baseline:
 - Weekday, hour and holiday explain about 38% of the variation in demand in 2023-2025, and a typical hourly prediction is off by about 1,400 MW (about 9% of the average demand of roughly 16,000 MW).
 - The floor scores below zero because demand level moved after the training years. Mean demand was about 15,000-15,700 MW in each of 2015-2022 but 16,000 MW in 2024 and 16,600 MW in 2025. A model trained on 2015-2022 cannot know about that rise, so part of every model's error here is a level shift, not a weather effect.
-- The baseline has no month or season in it, by design (the question is what weather adds beyond hour, weekday and holiday). Weather and season move together, so a weather model will partly pick up seasonal effects. Keep that in mind when reading the gain.
+- The first baseline has no month or season in it, by design (the question as posed is what weather adds beyond hour, weekday and holiday). Weather and season move together, which is why a second baseline with month was added below and the weather gain re-measured against it.
 
-**Weather added.** The weather model is the same calendar averages plus a straight-line heating effect and a straight-line cooling effect (`src/wdp/weather_model.py`; degrees below and above 18 C, fitted on 2015-2022 only). On the unseen 2023-2025 hours it raises R-squared from 0.379 to 0.718 (+0.339) and cuts RMSE from 1,836 to 1,238 MW (-33%). In plain terms: hour, weekday and holiday account for 38% of the hour-to-hour variation in demand; adding Toronto temperature raises that to 72%. The extra 34 percentage points are about 55% of the 62% the calendar left unexplained (0.339 / 0.621), and the share explained roughly doubles.
+**Weather added.** The weather model is the same calendar averages plus a straight-line heating effect and a straight-line cooling effect (`src/wdp/weather_model.py`; degrees below and above 18 C, fitted on 2015-2022 only). On the unseen 2023-2025 hours it raises R-squared from 0.379 to 0.718 (+0.339) and cuts RMSE from 1,836 to 1,238 MW (-33%). In plain terms: hour, weekday and holiday account for 38% of the hour-to-hour variation in demand; adding Toronto temperature raises that to 72%. That is the answer to the question as first posed. But part of it is season, which the next paragraph separates.
 
-The fitted slopes are +145 MW per degree C below 18 C and +576 MW per degree C above 18 C. They have the expected signs (colder or hotter than mild means more demand) and say that, in these years, each degree of heat goes with about four times the demand of each degree of cold. These describe how demand and temperature move together. They do not show that temperature causes the demand.
+**How much is weather and how much is season?** Temperature follows the calendar year, so the first weather result partly measured "it is winter" or "it is summer". To separate them the baseline was given a month effect (`src/wdp/season.py`; weekday, hour, holiday and month effects, fitted together on the training years). Month alone raises R-squared from 0.379 to 0.593 (+0.214), with no weather at all. With month already in the model, adding heating and cooling degrees raises R-squared from 0.593 to 0.771 (+0.178) and cuts RMSE from 1,487 to 1,116 MW (-25%). So the weather gain shrinks from +0.339 to +0.178 once season is accounted for: about 47% of the first gain was shared with season, and the rest is temperature that differs from what is normal for that month. Weather still adds a clear gain on top of season. In this version the weather slopes are fitted only from that within-month variation, and they fall to +122 MW per heating degree C and +486 MW per cooling degree C.
 
-Check on the fit: on the training data the leftover errors are uncorrelated with both weather inputs (about 1e-16) and nudging either slope in either direction makes the training error worse, so the slopes are the least-squares answer.
+The first weather model's slopes (without month) are +145 MW per degree C below 18 C and +576 MW per degree C above 18 C. They have the expected signs (colder or hotter than mild means more demand) and say that, in these years, each degree of heat goes with about four times the demand of each degree of cold. These describe how demand and temperature move together. They do not show that temperature causes the demand.
+
+Check on the fit: for both weather models, on the training data the leftover errors are uncorrelated with both weather inputs (about 1e-16) and nudging either slope in either direction makes the training error worse, so the slopes are the least-squares answer.
 
 **Does cleaning change the answer?** No, not measurably. The cleaning step removed 10 of 96,138 weather rows (all with no temperature) and nothing else. `python -m wdp.raw_vs_clean` runs the same models on cleaned weather and on every downloaded row with no rules applied, reading a missing temperature as 0 C, which is the naive handling:
 
@@ -132,7 +136,7 @@ The difference is R-squared -0.0001 and RMSE +0.1 MW. The 10 extra hours are all
 ## Limitations
 
 - Explanatory power, not causation. These scores say how well a model fits unseen years, not why demand moves.
-- The weather gain includes season. The baseline has no month, and temperature moves with the season, so part of the +0.339 is seasonal pattern that a month term would also capture. This has not been separated yet.
+- Season is separated only by month. Month is a coarse stand-in: daylight hours, the school year and industrial schedules change within a month too, so part of the +0.178 weather gain beyond month may still be seasonal. The month and calendar effects are added together, not allowed to interact.
 - One city's weather stands in for a whole province. Toronto is the largest load centre but not all of Ontario.
 - One station (Toronto City). 304 of 96,432 hours (0.3%) have no clean temperature and are not in the model.
 - Holidays are the 9 statutory Ontario holidays on their actual dates. Civic Holiday, Easter Monday and weekend substitute days are not flagged, and nearby "bridge" days are not either.
@@ -142,7 +146,7 @@ The difference is R-squared -0.0001 and RMSE +0.1 MW. The 10 extra hours are all
 
 ## Next steps
 
-- Separate weather from season: add month to the baseline and see how much of the gain remains.
+- Finer season: use day of year or daylight hours instead of month and see how much of the +0.178 remains.
 - Check the level shift: compare errors by test year (2023, 2024, 2025).
 - Try a second Toronto station or a Toronto-area average.
 - Optional: point-in-time snapshots, only if profiling shows revisions.
