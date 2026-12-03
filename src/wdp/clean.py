@@ -95,18 +95,31 @@ def clean_weather(df: pl.DataFrame):
 def clean_demand(df: pl.DataFrame):
     d = pl.col("ontario_demand_mw")
     reason = (
-        pl.when(pl.col("hour_start_utc").is_null()).then(pl.lit(rules.NULL_TIMESTAMP))
+        # A reason set by the parser (e.g. SHORT_ROW) wins: it is the most specific.
+        pl.when(pl.col("parse_reject_reason").is_not_null()).then(pl.col("parse_reject_reason"))
+        .when(pl.col("hour_start_utc").is_null()).then(pl.lit(rules.NULL_TIMESTAMP))
         .when(d.is_null()).then(pl.lit(rules.MISSING_VALUE))
         .when((d < rules.DEMAND_MIN_MW) | (d > rules.DEMAND_MAX_MW)).then(pl.lit(rules.OUT_OF_RANGE))
         .otherwise(None)
         .cast(pl.Utf8)
         .alias("reject_reason")
     )
-    df = df.with_row_index("_i").with_columns(reason)
+    df = df.with_row_index("_i").with_columns(reason).drop("parse_reject_reason")
     df = _flag_duplicates(df, ["hour_start_utc"])
     clean = df.filter(pl.col("reject_reason").is_null()).drop("_i", "reject_reason")
     quarantine = df.filter(pl.col("reject_reason").is_not_null()).drop("_i")
     return clean, quarantine
+
+
+DEMAND_RAW_SCHEMA = {
+    "hour_start_utc": pl.Datetime("us", "UTC"),
+    "ontario_demand_mw": pl.Float64,
+    "market_demand_mw": pl.Float64,
+    "source_file": pl.Utf8,
+    "raw_date": pl.Utf8,
+    "raw_hour": pl.Utf8,
+    "parse_reject_reason": pl.Utf8,  # almost always null, so it must not be inferred
+}
 
 
 def main() -> None:
@@ -126,11 +139,7 @@ def main() -> None:
         rows.extend(parse_ieso_csv(p))
     if not rows:
         raise SystemExit("No IESO rows found. Run `make ingest` first.")
-    demand = pl.DataFrame(
-        rows,
-        schema_overrides={"hour_start_utc": pl.Datetime("us", "UTC"),
-                          "ontario_demand_mw": pl.Float64, "market_demand_mw": pl.Float64},
-    )
+    demand = pl.DataFrame(rows, schema=DEMAND_RAW_SCHEMA)
     d_clean, d_quar = clean_demand(demand)
     d_clean.write_parquet(config.CLEAN / "demand.parquet")
     d_quar.write_parquet(config.QUARANTINE / "demand.parquet")

@@ -65,9 +65,26 @@ def test_demand_rules():
             "hour_start_utc": [ts(0), ts(1), ts(2), ts(2), None],
             "ontario_demand_mw": [14000.0, 0.0, 15000.0, 15100.0, 14000.0],
             "market_demand_mw": [1.0] * 5,
+            "parse_reject_reason": [None] * 5,
         },
-        schema_overrides={"hour_start_utc": pl.Datetime("us", "UTC")},
+        schema_overrides={"hour_start_utc": pl.Datetime("us", "UTC"), "parse_reject_reason": pl.Utf8},
     )
     clean, quar = clean_demand(df)
     assert clean.height == 2
     assert set(quar["reject_reason"]) == {rules.OUT_OF_RANGE, rules.DUPLICATE_KEY, rules.NULL_TIMESTAMP}
+
+
+def test_demand_short_row_goes_to_quarantine_with_its_reason():
+    df = pl.DataFrame(
+        {
+            "hour_start_utc": [ts(0), None],
+            "ontario_demand_mw": [14000.0, None],
+            "market_demand_mw": [1.0, None],
+            "parse_reject_reason": [None, rules.SHORT_ROW],
+        },
+        schema_overrides={"hour_start_utc": pl.Datetime("us", "UTC"), "parse_reject_reason": pl.Utf8},
+    )
+    clean, quar = clean_demand(df)
+    assert clean.height + quar.height == df.height  # nothing lost
+    assert quar["reject_reason"].to_list() == [rules.SHORT_ROW]  # not NULL_TIMESTAMP
+    assert "parse_reject_reason" not in clean.columns

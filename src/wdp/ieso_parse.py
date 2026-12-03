@@ -6,11 +6,13 @@ comment lines (starting with a backslash), finds the header row by looking for
 expects it raises an error that shows the header it saw, so you can adjust.
 
 Rows that fail to parse are KEPT with hour_start_utc = None, so the cleaning step
-can quarantine them with a reason instead of losing them.
+can quarantine them with a reason instead of losing them. Rows with too few fields
+are kept too, with parse_reject_reason = SHORT_ROW.
 """
 import csv
 from pathlib import Path
 
+from .rules import SHORT_ROW
 from .timeutil import ieso_hour_ending_to_utc_start
 
 
@@ -45,6 +47,16 @@ def parse_ieso_csv(path: Path) -> list:
     rows = []
     for rec in reader:
         if len(rec) <= max(i_date, i_hour, i_ont):
+            # Too few fields to read date, hour and demand. Keep it for quarantine.
+            rows.append({
+                "hour_start_utc": None,
+                "ontario_demand_mw": None,
+                "market_demand_mw": None,
+                "source_file": path.name,
+                "raw_date": rec[i_date] if len(rec) > i_date else None,
+                "raw_hour": rec[i_hour] if len(rec) > i_hour else None,
+                "parse_reject_reason": SHORT_ROW,
+            })
             continue
         try:
             ts = ieso_hour_ending_to_utc_start(rec[i_date], int(rec[i_hour]))
@@ -57,5 +69,6 @@ def parse_ieso_csv(path: Path) -> list:
             "source_file": path.name,
             "raw_date": rec[i_date],
             "raw_hour": rec[i_hour],
+            "parse_reject_reason": None,
         })
     return rows

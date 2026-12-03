@@ -12,6 +12,7 @@ SENTINEL_VALUE = "SENTINEL_VALUE"
 OUT_OF_RANGE = "OUT_OF_RANGE"
 FLAGGED = "FLAGGED"
 DUPLICATE_KEY = "DUPLICATE_KEY"
+SHORT_ROW = "SHORT_ROW"  # CSV row with fewer fields than the header needs (set by ieso_parse)
 
 SENTINELS = (-9999.0, -999.9, -99.9, 9999.0)
 
