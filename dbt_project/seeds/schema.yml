@@ -1,0 +1,21 @@
+version: 2
+
+seeds:
+  - name: ontario_holidays
+    description: >
+      Ontario statutory public holidays (Employment Standards Act), 2015-2025: New Year's
+      Day (Jan 1), Family Day (3rd Monday of Feb), Good Friday, Victoria Day (the Monday
+      before May 25), Canada Day (Jul 1), Labour Day (1st Monday of Sep), Thanksgiving
+      (2nd Monday of Oct), Christmas Day (Dec 25), Boxing Day (Dec 26). The date is the
+      actual calendar date. Not included: Civic Holiday (1st Monday of Aug, not statutory),
+      Easter Monday, and observed days when a holiday falls on a weekend (for example the
+      Monday substitute for Christmas on a Sunday). Dates were generated from these rules
+      and spot-checked against known calendar dates.
+    config:
+      column_types:
+        holiday_date: date
+    columns:
+      - name: holiday_date
+        tests: [not_null, unique]
+      - name: holiday_name
+        tests: [not_null]
