@@ -16,7 +16,7 @@ def main() -> None:
 
     con = duckdb.connect()
     con.execute("SET TimeZone='UTC'")
-    sql_daily = con.execute(
+    sql_daily = con.sql(
         f"""
         select station_id,
                strftime(date_trunc('day', utc_ts), '%Y-%m-%d') as day,
