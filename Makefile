@@ -8,7 +8,7 @@ setup:
 # 1. Pull raw files (saved with received_at timestamps, never overwritten)
 ingest:
 	$(PY) -m wdp.ingest_eccc --start-year 2015 --end-year 2025
-	$(PY) -m wdp.ingest_ieso
+	$(PY) -m wdp.ingest_ieso --years 2015 2016 2017 2018 2019 2020 2021 2022 2023 2024 2025 2026
 
 # 2-4. Raw -> typed Parquet, with quarantine of rejected rows
 clean-data:
