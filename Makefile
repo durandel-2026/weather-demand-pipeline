@@ -1,6 +1,6 @@
 PY ?= python
 
-.PHONY: setup ingest clean-data profile dbt crosscheck test all
+.PHONY: setup ingest clean-data profile dbt crosscheck analysis test all
 
 setup:
 	$(PY) -m pip install -e ".[dev]"
@@ -26,7 +26,13 @@ dbt:
 crosscheck:
 	$(PY) -m wdp.crosscheck
 
+# 7-9. Calendar baseline, baseline + weather, raw vs cleaned weather (needs dbt first)
+analysis:
+	$(PY) -m wdp.baseline
+	$(PY) -m wdp.compare
+	$(PY) -m wdp.raw_vs_clean
+
 test:
 	$(PY) -m pytest -q
 
-all: ingest clean-data profile dbt crosscheck
+all: ingest clean-data profile dbt crosscheck analysis
