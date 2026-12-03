@@ -1,0 +1,126 @@
+"""Raw files -> typed Parquet, with quarantine. Nothing is silently dropped.
+
+Outputs (data/clean and data/quarantine):
+    weather.parquet, demand.parquet               rows that passed every rule
+    weather.parquet, demand.parquet (quarantine)  rows that failed, with reject_reason
+
+Run: python -m wdp.clean
+"""
+import json
+
+import polars as pl
+
+from . import config, rules
+from .ieso_parse import parse_ieso_csv
+
+def eccc_to_frame(paths) -> pl.DataFrame:
+    rows = []
+    for p in paths:
+        doc = json.loads(p.read_text())
+        for feat in doc.get("features", []):
+            props = feat.get("properties", {})
+            rows.append({
+                "station_id": props.get("CLIMATE_IDENTIFIER"),
+                "station_name": props.get("STATION_NAME"),
+                "utc_raw": props.get("UTC_DATE"),
+                "temp_c": props.get("TEMP"),
+                "temp_flag": props.get("TEMP_FLAG"),
+                "source_file": p.name,
+                "received_at": doc.get("_received_at"),
+            })
+    if not rows:
+        raise SystemExit("No ECCC rows found. Run `make ingest` first.")
+    df = pl.DataFrame(rows, schema_overrides={"temp_c": pl.Float64})
+    return df.with_columns(
+        pl.col("utc_raw").cast(pl.Utf8).str.replace("T", " ").str.slice(0, 19)
+        .str.to_datetime("%Y-%m-%d %H:%M:%S", time_zone="UTC", strict=False).alias("utc_ts")
+    ).drop("utc_raw")
+
+
+def _flag_duplicates(df: pl.DataFrame, keys: list) -> pl.DataFrame:
+    """Among rows that passed every other rule, mark 2nd+ occurrences of a key."""
+    valid = df.filter(pl.col("reject_reason").is_null())
+    dups = (
+        valid.with_columns(_rk=pl.col("_i").rank("ordinal").over(keys))
+        .filter(pl.col("_rk") > 1)
+        .select("_i")
+        .with_columns(_dup=pl.lit(True))
+    )
+    return (
+        df.join(dups, on="_i", how="left")
+        .with_columns(
+            pl.when(pl.col("_dup").fill_null(False))
+            .then(pl.lit(rules.DUPLICATE_KEY))
+            .otherwise(pl.col("reject_reason"))
+            .alias("reject_reason")
+        )
+        .drop("_dup")
+    )
+
+
+def clean_weather(df: pl.DataFrame):
+    t = pl.col("temp_c")
+    reason = (
+        pl.when(pl.col("utc_ts").is_null()).then(pl.lit(rules.NULL_TIMESTAMP))
+        .when(t.is_null()).then(pl.lit(rules.MISSING_VALUE))
+        .when(t.is_in(list(rules.SENTINELS))).then(pl.lit(rules.SENTINEL_VALUE))
+        .when((t < rules.TEMP_MIN_C) | (t > rules.TEMP_MAX_C)).then(pl.lit(rules.OUT_OF_RANGE))
+    )
+    if rules.BAD_FLAGS:
+        reason = reason.when(pl.col("temp_flag").is_in(list(rules.BAD_FLAGS))).then(pl.lit(rules.FLAGGED))
+    df = df.with_row_index("_i").with_columns(reason.otherwise(None).cast(pl.Utf8).alias("reject_reason"))
+    df = _flag_duplicates(df, ["station_id", "utc_ts"])
+    clean = df.filter(pl.col("reject_reason").is_null()).drop("_i", "reject_reason")
+    quarantine = df.filter(pl.col("reject_reason").is_not_null()).drop("_i")
+    return clean, quarantine
+
+
+def clean_demand(df: pl.DataFrame):
+    d = pl.col("ontario_demand_mw")
+    reason = (
+        pl.when(pl.col("hour_start_utc").is_null()).then(pl.lit(rules.NULL_TIMESTAMP))
+        .when(d.is_null()).then(pl.lit(rules.MISSING_VALUE))
+        .when((d < rules.DEMAND_MIN_MW) | (d > rules.DEMAND_MAX_MW)).then(pl.lit(rules.OUT_OF_RANGE))
+        .otherwise(None)
+        .cast(pl.Utf8)
+        .alias("reject_reason")
+    )
+    df = df.with_row_index("_i").with_columns(reason)
+    df = _flag_duplicates(df, ["hour_start_utc"])
+    clean = df.filter(pl.col("reject_reason").is_null()).drop("_i", "reject_reason")
+    quarantine = df.filter(pl.col("reject_reason").is_not_null()).drop("_i")
+    return clean, quarantine
+
+
+def main() -> None:
+    config.CLEAN.mkdir(parents=True, exist_ok=True)
+    config.QUARANTINE.mkdir(parents=True, exist_ok=True)
+
+    eccc_files = sorted((config.RAW / "eccc").rglob("*.json"))
+    w_clean, w_quar = clean_weather(eccc_to_frame(eccc_files))
+    w_clean.write_parquet(config.CLEAN / "weather.parquet")
+    w_quar.write_parquet(config.QUARANTINE / "weather.parquet")
+    print(f"weather: {w_clean.height:,} clean, {w_quar.height:,} quarantined")
+    if w_quar.height:
+        print(w_quar.group_by("reject_reason").len().sort("len", descending=True))
+
+    rows = []
+    for p in sorted((config.RAW / "ieso").glob("*.csv")):
+        rows.extend(parse_ieso_csv(p))
+    if not rows:
+        raise SystemExit("No IESO rows found. Run `make ingest` first.")
+    demand = pl.DataFrame(
+        rows,
+        schema_overrides={"hour_start_utc": pl.Datetime("us", "UTC"),
+                          "ontario_demand_mw": pl.Float64, "market_demand_mw": pl.Float64},
+    )
+    d_clean, d_quar = clean_demand(demand)
+    d_clean.write_parquet(config.CLEAN / "demand.parquet")
+    d_quar.write_parquet(config.QUARANTINE / "demand.parquet")
+    print(f"demand: {d_clean.height:,} clean, {d_quar.height:,} quarantined")
+    if d_quar.height:
+        print(d_quar.group_by("reject_reason").len().sort("len", descending=True))
+
+
+if __name__ == "__main__":
+    main()

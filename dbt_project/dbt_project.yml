@@ -1,0 +1,18 @@
+name: weather_demand
+version: "0.1.0"
+profile: weather_demand
+model-paths: ["models"]
+test-paths: ["tests"]
+
+vars:
+  # Folder holding weather.parquet and demand.parquet, relative to where dbt runs (dbt_project/).
+  clean_dir: "../data/clean"
+  primary_station: "6158355"   # Toronto City (matches config.PRIMARY_STATION)
+  base_temp_c: 18              # degree-day base temperature
+
+models:
+  weather_demand:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

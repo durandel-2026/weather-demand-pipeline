@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: stg_weather
+    columns:
+      - name: station_id
+        tests: [not_null]
+      - name: hour_start_utc
+        tests: [not_null]
+      - name: temp_c
+        tests: [not_null]
+
+  - name: stg_demand
+    columns:
+      - name: hour_start_utc
+        tests: [not_null, unique]
+      - name: ontario_demand_mw
+        tests: [not_null]
+
+  - name: hourly_demand_weather
+    description: One row per demand hour joined to Toronto temperature.
+    columns:
+      - name: hour_start_utc
+        tests: [not_null, unique]
+      - name: temp_c
+        tests: [not_null]

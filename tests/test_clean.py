@@ -1,0 +1,73 @@
+"""Polars cleaning tests. Skipped automatically if polars is not installed.
+
+The Polars logic must agree with the plain-Python oracle in rules.py.
+"""
+from datetime import datetime, timezone
+
+import pytest
+
+pl = pytest.importorskip("polars")
+
+from wdp import rules  # noqa: E402
+from wdp.clean import clean_demand, clean_weather  # noqa: E402
+
+
+def ts(h):
+    return datetime(2024, 1, 1, h, tzinfo=timezone.utc)
+
+
+def weather_frame():
+    return pl.DataFrame(
+        {
+            "station_id": ["A"] * 7,
+            "station_name": ["T"] * 7,
+            "utc_ts": [ts(0), ts(1), ts(2), ts(3), ts(4), None, ts(0)],
+            "temp_c": [1.0, None, -9999.0, 80.0, 2.0, 3.0, 1.5],  # last row duplicates ts(0)
+            "temp_flag": [None] * 7,
+            "source_file": ["f"] * 7,
+            "received_at": ["r"] * 7,
+        },
+        schema_overrides={"utc_ts": pl.Datetime("us", "UTC"), "temp_flag": pl.Utf8},
+    )
+
+
+def test_weather_each_bad_row_gets_the_right_reason():
+    clean, quar = clean_weather(weather_frame())
+    reasons = dict(zip(quar["temp_c"].to_list(), quar["reject_reason"].to_list()))
+    assert reasons[None] == rules.MISSING_VALUE
+    assert reasons[-9999.0] == rules.SENTINEL_VALUE
+    assert reasons[80.0] == rules.OUT_OF_RANGE
+    assert reasons[1.5] == rules.DUPLICATE_KEY
+    assert sorted(clean["temp_c"].to_list()) == [1.0, 2.0]
+
+
+def test_weather_nothing_is_lost():
+    df = weather_frame()
+    clean, quar = clean_weather(df)
+    assert clean.height + quar.height == df.height
+
+
+def test_polars_matches_python_oracle():
+    df = weather_frame()
+    _, quar = clean_weather(df)
+    flagged = {
+        (r["utc_ts"], r["temp_c"]): r["reject_reason"] for r in quar.to_dicts()
+    }
+    for row in df.to_dicts():
+        expected = rules.weather_reject_reason(row["utc_ts"], row["temp_c"], row["temp_flag"])
+        if expected is not None:
+            assert flagged[(row["utc_ts"], row["temp_c"])] == expected
+
+
+def test_demand_rules():
+    df = pl.DataFrame(
+        {
+            "hour_start_utc": [ts(0), ts(1), ts(2), ts(2), None],
+            "ontario_demand_mw": [14000.0, 0.0, 15000.0, 15100.0, 14000.0],
+            "market_demand_mw": [1.0] * 5,
+        },
+        schema_overrides={"hour_start_utc": pl.Datetime("us", "UTC")},
+    )
+    clean, quar = clean_demand(df)
+    assert clean.height == 2
+    assert set(quar["reject_reason"]) == {rules.OUT_OF_RANGE, rules.DUPLICATE_KEY, rules.NULL_TIMESTAMP}
