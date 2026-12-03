@@ -1,0 +1,54 @@
+"""Shared pieces for the analysis: load the mart, score predictions, calendar baseline.
+
+Explanatory power only. These numbers say how much of the hour-to-hour variation in
+demand a model accounts for on years it has not seen. They say nothing about causes.
+"""
+import duckdb
+import polars as pl
+
+from . import config
+
+TARGET = "ontario_demand_mw"
+CALENDAR_KEYS = ["est_dow", "est_hour", "is_holiday"]  # est_dow: Sunday=0 (DuckDB)
+
+
+def load_mart() -> pl.DataFrame:
+    """hourly_demand_weather from the dbt warehouse, with timestamps read as UTC."""
+    con = duckdb.connect(str(config.DATA / "warehouse.duckdb"), read_only=True)
+    con.sql("SET TimeZone='UTC'")  # Python would otherwise show Toronto time, and merge the repeated hour
+    return con.sql("select * from hourly_demand_weather order by hour_start_utc").pl()
+
+
+def score(actual: pl.Series, predicted: pl.Series) -> dict:
+    """RMSE and MAE in MW, and R-squared against the mean of `actual` (the test years)."""
+    err = actual - predicted
+    sse = float((err ** 2).sum())
+    sst = float(((actual - actual.mean()) ** 2).sum())
+    return {
+        "rows": actual.len(),
+        "rmse_mw": (sse / actual.len()) ** 0.5,
+        "mae_mw": float(err.abs().mean()),
+        "r2": 1 - sse / sst,
+    }
+
+
+def fit_calendar_baseline(train: pl.DataFrame) -> dict:
+    """Average demand per (weekday, hour, holiday), plus fallbacks. Training rows only."""
+    return {
+        "full": train.group_by(CALENDAR_KEYS).agg(pl.col(TARGET).mean().alias("pred_full")),
+        "coarse": train.group_by(["est_dow", "est_hour"]).agg(pl.col(TARGET).mean().alias("pred_coarse")),
+        "overall": float(train[TARGET].mean()),
+    }
+
+
+def predict_calendar_baseline(model: dict, df: pl.DataFrame) -> pl.DataFrame:
+    """Add `pred` (and `used_fallback`) to df. A weekday/hour/holiday combination never seen
+    in training falls back to the weekday/hour average, then to the overall average."""
+    out = (
+        df.join(model["full"], on=CALENDAR_KEYS, how="left")
+        .join(model["coarse"], on=["est_dow", "est_hour"], how="left")
+    )
+    return out.with_columns(
+        pl.coalesce("pred_full", "pred_coarse", pl.lit(model["overall"])).alias("pred"),
+        pl.col("pred_full").is_null().alias("used_fallback"),
+    ).drop("pred_full", "pred_coarse")
