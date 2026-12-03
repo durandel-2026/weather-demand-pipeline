@@ -1,9 +1,10 @@
 """Parse raw IESO demand CSVs without third-party packages.
 
-The exact file layout is UNVERIFIED. This parser is tolerant: it skips leading
-comment lines (starting with a backslash), finds the header row by looking for
-'Date' and 'Hour', and looks columns up by name. If the header is not what it
-expects it raises an error that shows the header it saw, so you can adjust.
+File layout (confirmed on the real 2015-2026 files): three comment lines starting
+with two backslashes, then the header Date,Hour,Market Demand,Ontario Demand. The
+parser is still tolerant: it skips leading comment lines, finds the header row by
+looking for 'Date' and 'Hour', and looks columns up by name. If the header is not
+what it expects it raises an error that shows the header it saw, so you can adjust.
 
 Rows that fail to parse are KEPT with hour_start_utc = None, so the cleaning step
 can quarantine them with a reason instead of losing them. Rows with too few fields
