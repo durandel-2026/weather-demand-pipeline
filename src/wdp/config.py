@@ -30,3 +30,5 @@ IESO_YEAR_URL = "https://reports-public.ieso.ca/public/Demand/PUB_Demand_{year}.
 # Cut at 2023-01-01 00:00 EST (= 05:00 UTC, IESO's fixed-EST clock). Training: 2015-2022.
 # Test: 2023-2025 (the weather data ends 2025-12-31 23:00 EST). 2020 stays in training.
 TEST_START_UTC = datetime(2023, 1, 1, 5, tzinfo=timezone.utc)
+# Degree-day base temperature. Keep in step with base_temp_c in dbt_project/dbt_project.yml.
+BASE_TEMP_C = 18.0
