@@ -77,3 +77,11 @@ def add_degrees(df: pl.DataFrame, temp_col: str = "temp_c") -> pl.DataFrame:
         (config.BASE_TEMP_C - pl.col(temp_col)).clip(lower_bound=0).alias("heating_degrees"),
         (pl.col(temp_col) - config.BASE_TEMP_C).clip(lower_bound=0).alias("cooling_degrees"),
     )
+
+
+def add_est_month(df: pl.DataFrame, ts_col: str = "hour_start_utc") -> pl.DataFrame:
+    """est_month (1-12) from a UTC hour start, on IESO's fixed-EST clock.
+    The dbt mart has no month column; this is the one place it is computed."""
+    return df.with_columns(
+        (pl.col(ts_col) - pl.duration(hours=5)).dt.month().cast(pl.Int64).alias("est_month")
+    )
