@@ -5,3 +5,8 @@ weather_demand:
       type: duckdb
       path: ../data/warehouse.duckdb
       threads: 4
+      # All joins are on UTC hour starts. Without this DuckDB uses the machine's time
+      # zone, and date_trunc('hour', ...) on the repeated November 01:00 hour merges
+      # two UTC hours into one (see tests/assert_weather_hour_matches_observation.sql).
+      settings:
+        TimeZone: UTC
