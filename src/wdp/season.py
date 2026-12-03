@@ -13,6 +13,7 @@ No extra libraries. Explanatory power only, no causal claim.
 import polars as pl
 
 from .modeling import CALENDAR_KEYS, TARGET, add_est_month
+from .weather_model import WEATHER, solve_slopes
 
 MONTH = ["est_month"]
 
@@ -69,3 +70,36 @@ def predict_season_baseline(model: dict, df: pl.DataFrame) -> pl.DataFrame:
     return out.with_columns((pl.col(f"cell_{TARGET}") + pl.col(f"month_{TARGET}")).alias("pred")).drop(
         f"cell_{TARGET}", f"month_{TARGET}"
     )
+
+
+def fit_season_weather_model(train: pl.DataFrame) -> dict:
+    """Weekday/hour/holiday effect + month effect + straight-line heating and cooling effects.
+
+    The slopes come only from the variation in demand and degrees left after the calendar
+    and month averages are removed. So a temperature pattern that is just "winter" earns the
+    weather no credit; only temperature that differs from what is normal for that month counts.
+    """
+    train = _with_month(train)
+    resid, _, _ = _two_way(train, [TARGET, *WEATHER])
+    heat, cool = solve_slopes(resid.select(
+        pl.col(TARGET).alias("y"), pl.col("heating_degrees").alias("h"), pl.col("cooling_degrees").alias("c")))
+    adjusted = train.with_columns(
+        (pl.col(TARGET) - heat * pl.col("heating_degrees") - cool * pl.col("cooling_degrees")).alias("adjusted"))
+    _, cell, month = _two_way(adjusted, ["adjusted"])
+    return {"cell": cell, "month": month, "heat_mw_per_degree": heat, "cool_mw_per_degree": cool}
+
+
+def predict_season_weather_model(model: dict, df: pl.DataFrame) -> pl.DataFrame:
+    out = (
+        _with_month(df)
+        .join(model["cell"], on=CALENDAR_KEYS, how="left")
+        .join(model["month"], on=MONTH, how="left")
+    )
+    unseen = out.select(pl.col("cell_adjusted").is_null() | pl.col("month_adjusted").is_null()).to_series().sum()
+    if unseen:
+        raise ValueError(f"{unseen} rows have a calendar cell or month not seen in training")
+    return out.with_columns(
+        (pl.col("cell_adjusted") + pl.col("month_adjusted")
+         + model["heat_mw_per_degree"] * pl.col("heating_degrees")
+         + model["cool_mw_per_degree"] * pl.col("cooling_degrees")).alias("pred")
+    ).drop("cell_adjusted", "month_adjusted")

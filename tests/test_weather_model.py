@@ -16,7 +16,7 @@ def synthetic(heat, cool, n_days=60, noise=0.0, seed=1):
         dow = day % 7
         for hour in (3, 9, 18):
             temp = rnd.uniform(-20, 35)
-            hdd, cdd = max(18 - temp, 0), max(temp - 18, 0)
+            hdd, cdd = max(18 - temp, 0.0), max(temp - 18, 0.0)  # floats: see test_season.py
             cell = 12000 + 100 * dow + 300 * hour
             rows.append({
                 "est_dow": dow, "est_hour": hour, "is_holiday": False,

@@ -68,3 +68,74 @@ def test_test_demand_cannot_change_predictions():
     a = predict_season_baseline(model, test)["pred"].to_list()
     b = predict_season_baseline(model, test.with_columns(pl.lit(1e9).alias("ontario_demand_mw")))["pred"].to_list()
     assert a == b
+
+
+# ---- season + weather ------------------------------------------------------------------
+import math  # noqa: E402
+import random  # noqa: E402
+
+from wdp.season import fit_season_weather_model, predict_season_weather_model  # noqa: E402
+from wdp.weather_model import fit_weather_model  # noqa: E402
+
+
+def seasonal_temp(month):
+    return 10 - 18 * math.cos(2 * math.pi * (month - 1) / 12)  # about -8 C in Jan, 28 C in Jul
+
+
+def weather_frame(demand_fn, noise=4.0, seed=1):
+    """Every month x weekday x hour, five times, with temperature = season + independent noise."""
+    rnd = random.Random(seed)
+    rows = []
+    for month in range(1, 13):
+        for dow in range(7):
+            for hour in (3, 9, 18):
+                for _ in range(5):
+                    temp = seasonal_temp(month) + rnd.uniform(-noise, noise)
+                    # 0.0, not 0: a whole-number 0 in the first rows makes Polars guess an integer
+                    # column and silently truncate every later decimal.
+                    hdd, cdd = max(18 - temp, 0.0), max(temp - 18, 0.0)
+                    rows.append({"est_month": month, "est_dow": dow, "est_hour": hour, "is_holiday": False,
+                                 "heating_degrees": hdd, "cooling_degrees": cdd,
+                                 "ontario_demand_mw": demand_fn(month, dow, hour, hdd, cdd)})
+    return pl.DataFrame(rows)
+
+
+def test_season_weather_recovers_known_slopes_and_predicts_exactly():
+    df = weather_frame(lambda m, d, h, hdd, cdd: cell_value(d, h) + month_value(m) + 40 * hdd + 25 * cdd)
+    model = fit_season_weather_model(df)
+    assert model["heat_mw_per_degree"] == pytest.approx(40.0, abs=1e-6)
+    assert model["cool_mw_per_degree"] == pytest.approx(25.0, abs=1e-6)
+    out = predict_season_weather_model(model, df)
+    assert (out["pred"] - out["ontario_demand_mw"]).abs().max() < 1e-6
+
+
+def test_a_pure_seasonal_pattern_earns_the_weather_no_credit():
+    # Demand depends on the month only. Temperature follows the month too, but has nothing
+    # to do with demand beyond that.
+    df = weather_frame(lambda m, d, h, hdd, cdd: cell_value(d, h) + 800 * math.cos(2 * math.pi * (m - 1) / 12))
+    with_month = fit_season_weather_model(df)
+    assert abs(with_month["heat_mw_per_degree"]) < 1e-6 and abs(with_month["cool_mw_per_degree"]) < 1e-6
+    without_month = fit_weather_model(df)  # no month term: season leaks into the weather slopes
+    assert abs(without_month["heat_mw_per_degree"]) > 10
+
+
+def test_cannot_fit_when_temperature_is_fully_determined_by_the_month():
+    df = weather_frame(lambda m, d, h, hdd, cdd: cell_value(d, h) + month_value(m), noise=0.0)
+    with pytest.raises(ValueError, match="do not vary"):
+        fit_season_weather_model(df)
+
+
+def test_season_weather_test_demand_cannot_change_predictions():
+    df = weather_frame(lambda m, d, h, hdd, cdd: cell_value(d, h) + month_value(m) + 40 * hdd + 25 * cdd)
+    model = fit_season_weather_model(df)
+    test = weather_frame(lambda m, d, h, hdd, cdd: 0.0, seed=2)
+    a = predict_season_weather_model(model, test)["pred"].to_list()
+    b = predict_season_weather_model(model, test.with_columns(pl.lit(1e9).alias("ontario_demand_mw")))["pred"].to_list()
+    assert a == b
+
+
+def test_season_weather_unseen_cell_is_an_error():
+    df = weather_frame(lambda m, d, h, hdd, cdd: cell_value(d, h) + month_value(m))
+    model = fit_season_weather_model(df)
+    with pytest.raises(ValueError, match="not seen in training"):
+        predict_season_weather_model(model, df.head(1).with_columns(pl.lit(23).alias("est_hour")))

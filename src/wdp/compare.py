@@ -1,4 +1,4 @@
-"""Calendar baseline, + month, + weather, on the same test hours.
+"""Calendar baseline, + month, + weather, + month and weather, on the same test hours.
 
 Run: python -m wdp.compare      (after `dbt build`)
 Fits each on the training years (2015-2022), scores each on the test years (2023-2025),
@@ -8,7 +8,8 @@ import json
 
 from . import config
 from .modeling import TARGET, fit_calendar_baseline, load_mart, predict_calendar_baseline, score
-from .season import fit_season_baseline, predict_season_baseline
+from .season import (fit_season_baseline, fit_season_weather_model, predict_season_baseline,
+                     predict_season_weather_model)
 from .split import time_split
 from .weather_model import fit_weather_model, predict_weather_model
 
@@ -29,23 +30,40 @@ def main() -> None:
     w_score["heat_mw_per_degree"] = wm["heat_mw_per_degree"]
     w_score["cool_mw_per_degree"] = wm["cool_mw_per_degree"]
 
+    sw_model = fit_season_weather_model(train)
+    sw = predict_season_weather_model(sw_model, test)
+    sw_score = score(sw[TARGET], sw["pred"])
+    sw_score["heat_mw_per_degree"] = sw_model["heat_mw_per_degree"]
+    sw_score["cool_mw_per_degree"] = sw_model["cool_mw_per_degree"]
+
     gain = {
         "r2_points": w_score["r2"] - base_score["r2"],
         "rmse_mw": base_score["rmse_mw"] - w_score["rmse_mw"],
         "rmse_pct": 100 * (base_score["rmse_mw"] - w_score["rmse_mw"]) / base_score["rmse_mw"],
     }
+    gain_beyond_season = {
+        "r2_points": sw_score["r2"] - season_score["r2"],
+        "rmse_mw": season_score["rmse_mw"] - sw_score["rmse_mw"],
+        "rmse_pct": 100 * (season_score["rmse_mw"] - sw_score["rmse_mw"]) / season_score["rmse_mw"],
+    }
     print(f"test hours: {test.height:,} | same rows for every model")
     print(f"calendar baseline : RMSE {base_score['rmse_mw']:,.0f} MW | MAE {base_score['mae_mw']:,.0f} MW | R2 {base_score['r2']:.3f}")
     print(f"baseline + month  : RMSE {season_score['rmse_mw']:,.0f} MW | MAE {season_score['mae_mw']:,.0f} MW | R2 {season_score['r2']:.3f}")
     print(f"baseline + weather: RMSE {w_score['rmse_mw']:,.0f} MW | MAE {w_score['mae_mw']:,.0f} MW | R2 {w_score['r2']:.3f}")
-    print(f"gain: R2 +{gain['r2_points']:.3f} | RMSE -{gain['rmse_mw']:,.0f} MW ({gain['rmse_pct']:.1f}%)")
-    print(f"fitted: +{wm['heat_mw_per_degree']:,.1f} MW per heating degree C | "
+    print(f"base + month + wx : RMSE {sw_score['rmse_mw']:,.0f} MW | MAE {sw_score['mae_mw']:,.0f} MW | R2 {sw_score['r2']:.3f}")
+    print(f"weather beyond calendar : R2 {gain['r2_points']:+.3f}")
+    print(f"month beyond calendar   : R2 {season_score['r2'] - base_score['r2']:+.3f}")
+    print(f"weather beyond month    : R2 {gain_beyond_season['r2_points']:+.3f} | RMSE -{gain_beyond_season['rmse_mw']:,.0f} MW ({gain_beyond_season['rmse_pct']:.1f}%)")
+    print(f"fitted without month: +{wm['heat_mw_per_degree']:,.1f} MW per heating degree C | "
           f"+{wm['cool_mw_per_degree']:,.1f} MW per cooling degree C (base 18 C)")
+    print(f"fitted with month   : +{sw_score['heat_mw_per_degree']:,.1f} MW per heating degree C | "
+          f"+{sw_score['cool_mw_per_degree']:,.1f} MW per cooling degree C")
 
     path = config.DATA / "model_results.json"
     results = json.loads(path.read_text()) if path.exists() else {}
     results.update({"calendar_baseline": base_score, "calendar_plus_month": season_score,
-                    "calendar_plus_weather": w_score, "gain": gain})
+                    "calendar_plus_weather": w_score, "gain": gain,
+                    "calendar_plus_month_plus_weather": sw_score, "gain_beyond_season": gain_beyond_season})
     path.write_text(json.dumps(results, indent=2))
     print(f"wrote {path.name}")
 

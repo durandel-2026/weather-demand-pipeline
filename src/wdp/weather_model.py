@@ -20,6 +20,18 @@ from .modeling import CALENDAR_KEYS, TARGET
 WEATHER = ["heating_degrees", "cooling_degrees"]
 
 
+def solve_slopes(d: pl.DataFrame):
+    """Least-squares slopes of y on h and c, where y, h and c are already stripped of their
+    calendar (and season) averages. Returns (heat_slope, cool_slope). 2x2, solved by hand."""
+    hh, cc, hc = (float((d["h"] * d["h"]).sum()), float((d["c"] * d["c"]).sum()),
+                  float((d["h"] * d["c"]).sum()))
+    hy, cy = float((d["h"] * d["y"]).sum()), float((d["c"] * d["y"]).sum())
+    det = hh * cc - hc * hc
+    if abs(det) < 1e-9:
+        raise ValueError("cannot fit: heating or cooling degrees do not vary in the training data")
+    return (hy * cc - cy * hc) / det, (cy * hh - hy * hc) / det
+
+
 def fit_weather_model(train: pl.DataFrame) -> dict:
     cols = [TARGET, *WEATHER]
     cells = train.group_by(CALENDAR_KEYS).agg([pl.col(c).mean().alias(f"{c}_cell") for c in cols])
@@ -28,16 +40,11 @@ def fit_weather_model(train: pl.DataFrame) -> dict:
         (pl.col("heating_degrees") - pl.col("heating_degrees_cell")).alias("h"),
         (pl.col("cooling_degrees") - pl.col("cooling_degrees_cell")).alias("c"),
     )
-    hh, cc, hc = (float((d["h"] * d["h"]).sum()), float((d["c"] * d["c"]).sum()),
-                  float((d["h"] * d["c"]).sum()))
-    hy, cy = float((d["h"] * d["y"]).sum()), float((d["c"] * d["y"]).sum())
-    det = hh * cc - hc * hc
-    if abs(det) < 1e-9:
-        raise ValueError("cannot fit: heating or cooling degrees do not vary in the training data")
+    heat, cool = solve_slopes(d)
     return {
         "cells": cells,
-        "heat_mw_per_degree": (hy * cc - cy * hc) / det,
-        "cool_mw_per_degree": (cy * hh - hy * hc) / det,
+        "heat_mw_per_degree": heat,
+        "cool_mw_per_degree": cool,
     }
 
 
