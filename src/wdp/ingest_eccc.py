@@ -46,10 +46,16 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--start-year", type=int, required=True)
     ap.add_argument("--end-year", type=int, required=True)
+    ap.add_argument("--stations", help="comma-separated names from config.ECCC_STATIONS (default: all)")
     args = ap.parse_args()
+    wanted = args.stations.split(",") if args.stations else list(config.ECCC_STATIONS)
+    unknown = [n for n in wanted if n not in config.ECCC_STATIONS]
+    if unknown:
+        raise SystemExit(f"unknown station names: {unknown}")
 
     session = requests.Session()
-    for name, climate_id in config.ECCC_STATIONS.items():
+    for name in wanted:
+        climate_id = config.ECCC_STATIONS[name]
         out_dir = config.RAW / "eccc" / name
         out_dir.mkdir(parents=True, exist_ok=True)
         for year in range(args.start_year, args.end_year + 1):
