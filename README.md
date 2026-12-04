@@ -2,7 +2,7 @@
 
 A validated data pipeline that joins Environment and Climate Change Canada (ECCC) hourly weather with IESO's province-wide Ontario hourly demand (2015-2025), quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
 
-> Status: ingest, clean, profile, dbt (35 of 35 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned, multi-station) has run; see Results. See "Assumptions to verify".
+> Status: ingest, clean, profile, dbt (40 of 40 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned, multi-station) has run; see Results. See "Assumptions to verify".
 
 ## Result in brief
 
@@ -118,6 +118,8 @@ Status after the first real pull (2026-12-02: ECCC 2015-2025, IESO yearly files 
 Known data gap: IESO has no row for 2025-05-01 hour-ending 1.
 
 ## Decisions
+
+**dbt reads the clean files as sources (2026-12-04).** `stg_weather` and `stg_demand` now read `source('clean', ...)`, declared in `dbt_project/models/sources.yml` with the same file paths as before (the `weather_file` and `clean_dir` vars), so the raw-vs-clean path still works. The sources carry their own checks (not null; hour unique for demand), and a new test, `assert_weather_one_row_per_station_hour`, fails if one station has two rows in the same hour, since that would multiply demand rows in the join. dbt now has 40 checks per target (35 before). Checked: the new test fails on a copy of the weather file with one row duplicated and passes on the real data; the Toronto and raw-weather marts are bit-identical to before, and the two zone marts are identical to 6 decimals. Those zone marts are not bit-identical from one build to the next, even with no code change (the last digits of the weighted temperature differ, probably from the order of floating-point sums), so exact-hash comparisons of them are not meaningful.
 
 **Repeat downloads and duplicate IESO files (2026-12-03).** The first full run quarantined 16,082 demand rows, all `DUPLICATE_KEY`. None were bad data. They were the same 2026 rows read two or three times, and that noise would have hidden real quarantine reasons. Two rules, both applied in the clean step only (`src/wdp/clean.py`):
 

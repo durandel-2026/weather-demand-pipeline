@@ -1,0 +1,22 @@
+version: 2
+
+# The clean Parquet files written by `python -m wdp.clean`. dbt-duckdb reads them in place
+# (external_location); nothing is copied. The weather path comes from var weather_file, so the
+# raw_vs_clean run can point the same source at the uncleaned file.
+sources:
+  - name: clean
+    tables:
+      - name: weather
+        meta:
+          external_location: "read_parquet('{{ var(\"weather_file\") }}')"
+        columns:
+          - name: station_id
+            tests: [not_null]
+          - name: utc_ts
+            tests: [not_null]
+      - name: demand
+        meta:
+          external_location: "read_parquet('{{ var(\"clean_dir\") }}/demand.parquet')"
+        columns:
+          - name: hour_start_utc
+            tests: [not_null, unique]
