@@ -65,6 +65,7 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 python -m venv .venv && source .venv/bin/activate
 make setup      # installs polars, duckdb, dbt-duckdb, pytest
 make test       # unit tests first
+                # (GitHub Actions runs the same unit tests on every push: .github/workflows/tests.yml)
 make all
 ```
 
