@@ -77,6 +77,23 @@ The steps are defined once, in `src/wdp/run_all.py`, and run in order with plain
 
 Checked on 2026-12-04 by running `python -m wdp.run_all --skip-network`: all 16 steps exited 0 (about 3 minutes, most of it cleaning and the raw-vs-clean build) and `data/model_results.json` was unchanged to within 1e-9. The unit tests cover the step order, selection and stop-on-failure. The three download steps were run for real the same day (`ingest-eccc` 802 s, `ingest-ieso` 17 s, `station-coverage` 11 s, all exit 0). They added a second pull of every file without touching the first (raw files went from 465 to 929), and the pipeline re-run on the new pulls gave the same results to within 1e-9, with cleaning using the newest pull only. The 40 stations in `config.ECCC_STATIONS` match the station-coverage output exactly, but that is a manual copy checked by hand, not by code. `make` is not installed on the Windows machine this was developed on, so the Makefile itself has never been executed; it only forwards to the runner.
 
+## Where the data lives
+
+Everything under `data/` is git-ignored (so are the `.duckdb` files). The repository holds code, the dbt seed and this README only. Sizes as of 2026-12-04:
+
+| Path | Size | What it is | Can it be rebuilt? |
+|---|---|---|---|
+| `data/raw/eccc/` | 8.0 GB (880 files, 40 stations) | ECCC JSON, one file per station and year, one folder per station | **Only partly.** A re-download gives ECCC's data as of that day. If ECCC changes a past value, the old value survives only in the saved pull. No revision seen so far (assumption 5). |
+| `data/raw/ieso/`, `data/raw/ieso_zonal/` | 6 MB and 14 MB | IESO yearly demand and zonal CSVs | Same: re-downloadable, but only as IESO publishes them now. IESO revised its newest hour once (assumption 5). |
+| `data/clean/`, `data/quarantine/` | 30 MB and 40 KB | typed Parquet, with `reject_reason` in quarantine | Yes: `python -m wdp.run_all --only clean-data` from the raw files. |
+| `data/warehouse*.duckdb` | about 13 MB each, four files | dbt output (Toronto, zone A, zone B, raw-weather path) | Yes: the `dbt`, `dbt-zone-a`, `dbt-zone-b` and `raw-vs-clean` steps. |
+| `data/model_results.json`, `run_manifest.json`, CSVs, `profile_report.md` | under 100 KB each | results and the record of what produced them | Yes, from the steps above. |
+
+- **Why raw is twice the size it needs to be.** Every download is kept with its `received_at` in the file name and is never overwritten. After the second full pull on 2026-12-04, each ECCC file exists twice. Cleaning reads only the newest pull of each (440 ECCC files, 4.3 GB, plus 12 IESO and 11 zonal files), and the run manifest records the size and SHA-256 of exactly those. The older pulls are 3.7 GB of extra copies that exist for revision checks.
+- **Every full download adds about 4 GB.** `ingest-eccc` takes about 13 minutes. Re-running it only when a revision check is wanted keeps the folder from growing without bound. Nothing deletes old pulls, by design; removing them is a manual decision.
+- **Backup.** The raw folder is the one thing that is not reproducible, and it is not backed up by git. It lives on one laptop. If the raw files are lost, the code can re-download current data, but the project would lose the exact inputs behind the published numbers, and only the manifest's hashes would show they had changed.
+- **Dropped on purpose.** The per-row demand and weather data is not committed because of its size and because it is public data that can be re-fetched. The project's own outputs worth keeping (`zone_station_weights.csv`) are small and are committed.
+
 ## Sources
 
 | Source | Access | Notes |
