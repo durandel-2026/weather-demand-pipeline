@@ -42,6 +42,9 @@ def build_raw_mart() -> pl.DataFrame:
     write_raw_weather_file()
     cmd = [sys.executable, "-m", "dbt.cli.main", "build", "--profiles-dir", ".", "--target", "raw_path",
            "--select", "+hourly_demand_weather",
+           # Run a test only if all the models it reads are selected. The default (eager) also picks tests
+           # that read zone_weighted_temp, which is not built here (the raw file has one station only).
+           "--indirect-selection", "cautious",
            "--vars", "{weather_file: ../data/raw_path/weather.parquet}"]
     out = subprocess.run(cmd, cwd=config.ROOT / "dbt_project", capture_output=True, text=True)
     if out.returncode != 0:
