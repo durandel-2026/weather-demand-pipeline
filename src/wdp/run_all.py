@@ -51,7 +51,9 @@ STEPS = (
     Step("dbt", (*DBT,), "staging, mart, and the dbt tests (Toronto temperature)", cwd="dbt_project"),
     Step("station-quality", (PY, "scripts/station_quality.py"), "quality checks on the candidate stations"),
     Step("zone-stations", (PY, "-m", "wdp.zone_stations"), "pick a station per IESO zone (training years); writes the dbt seed"),
-    Step("check-seed", ("git", "diff", "--exit-code", SEED),
+    # Compare with HEAD (the last commit). Without HEAD, git compares with the index, so a seed that was
+    # regenerated and then staged (git add) would pass without ever being committed.
+    Step("check-seed", ("git", "diff", "--exit-code", "HEAD", "--", SEED),
          "fail if the regenerated seed differs from the committed one"),
     Step("dbt-zone-a", (*DBT, "--target", "zone_a", "--vars", "{temperature_source: zone_a}"),
          "mart with the weighted zone temperature, assignment A", "dbt-zones", cwd="dbt_project"),

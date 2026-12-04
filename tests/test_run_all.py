@@ -63,3 +63,9 @@ def test_cli_list_dry_run_and_bad_name(capsys):
     assert main(["--list"]) == 0 and "clean-data" in capsys.readouterr().out
     assert main(["--skip-network", "--dry-run"]) == 0
     assert main(["--only", "nope"]) == 2
+
+
+def test_check_seed_compares_with_the_last_commit_not_the_index():
+    cmd = next(s.cmd for s in STEPS if s.name == "check-seed")
+    # `git diff <file>` compares with the index, so a staged change would pass; HEAD makes it a real check
+    assert cmd[:4] == ("git", "diff", "--exit-code", "HEAD") and cmd[4] == "--" and cmd[5].endswith("zone_station_weights.csv")
