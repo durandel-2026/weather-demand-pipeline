@@ -1,13 +1,17 @@
 # Does weather explain Ontario electricity demand?
 
-A validated data pipeline that joins Environment and Climate Change Canada (ECCC) Toronto weather with IESO Ontario hourly demand, quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
+A validated data pipeline that joins Environment and Climate Change Canada (ECCC) weather from one Toronto station with IESO's province-wide Ontario hourly demand, quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
 
-> Status: ingest, clean, profile, dbt (15 of 15 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
+> Status: ingest, clean, profile, dbt (22 of 22 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
 
 ## The question
 
 How much of Ontario's hourly electricity demand can Toronto weather explain, beyond what hour-of-day, weekday and holidays already explain?
 Secondary: how much does cleaning the raw weather data change that answer?
+
+Note the deliberate mismatch: demand is for the whole province, while the weather comes from a single Toronto station (Toronto City). So this measures how well one city's temperature tracks province-wide demand.
+
+Throughout this project, "demand" means IESO **Ontario Demand** (`ontario_demand_mw`): electricity supplied through the market to customers inside Ontario. IESO's **Market Demand** (`market_demand_mw`) is Ontario Demand plus exports; it is kept in the table but not used in any model.
 
 This measures explanatory power. It makes no causal claim and no trading claim.
 
@@ -62,6 +66,7 @@ Status after the first real pull (2026-12-02: ECCC 2015-2025, IESO yearly files 
 4. **Open, with a lead.** ECCC flag meanings are still undocumented on the pages I checked. In 2015-2025 `TEMP_FLAG` is null in 96,129 rows and `"M"` in 9, and all 9 `"M"` rows have no `TEMP`, so "M" probably means missing. Those rows already go to quarantine as `MISSING_VALUE`, so `BAD_FLAGS` stays empty.
 5. **Open.** Whether either source ever restates past values. Test by comparing two pulls made on different days (raw files keep `received_at`), or by comparing IESO's versioned yearly files.
 6. **Open.** Whether Toronto City still reports hourly: it does through 2025 (about 8,700-8,780 rows a year, 304 of 96,432 hours missing). Adding a second Toronto station is still worth doing.
+7. **Open.** In 33 of 104,472 hours Market Demand is lower than Ontario Demand (by up to 158 MW), which IESO's definition (Market Demand = Ontario Demand plus exports) does not allow. Not investigated; no model uses Market Demand.
 
 Known data gap: IESO has no row for 2025-05-01 hour-ending 1.
 
@@ -80,7 +85,21 @@ Trade-off: older pulls are not cleaned, so a revision check (assumption 5) has t
 
 ## Data dictionary
 
-(Fill in after profiling.)
+The final table is `hourly_demand_weather` (dbt mart, 96,127 rows, one per UTC hour). Ranges are from the real data.
+
+| Column | Type | Unit / values | Meaning |
+|---|---|---|---|
+| `hour_start_utc` | timestamp (UTC) | one row per hour | Start of the hour in UTC. The join key. |
+| `ontario_demand_mw` | decimal | MW (9,831 to 24,862) | IESO Ontario Demand: Market Demand minus scheduled exports. Province-wide. The target of every model. Excludes loads supplied by non-market generation (IESO's Adequacy Report definition). |
+| `market_demand_mw` | decimal | MW (11,675 to 26,714) | IESO Market Demand: Ontario Demand plus exports. Averages about 2,165 MW above Ontario Demand here. Not used in the models. |
+| `temp_c` | decimal | degrees C (-25.0 to 35.7) | Toronto City station temperature, the mean of that station's readings in the UTC hour. |
+| `heating_degrees` | decimal | degrees C, 0 or more | `max(18 - temp_c, 0)` |
+| `cooling_degrees` | decimal | degrees C, 0 or more | `max(temp_c - 18, 0)` |
+| `est_hour` | integer | 0 to 23 | Hour of day when the demand hour starts, in fixed EST (UTC-5). 0 means 00:00-01:00. |
+| `est_dow` | integer | 0 to 6 | Day of week on the EST calendar. Sunday = 0, Saturday = 6. |
+| `is_holiday` | true/false | | The EST date is one of the 9 Ontario statutory holidays in the `ontario_holidays` seed. |
+
+The clean and quarantine files (`data/clean`, `data/quarantine`) also carry `source_file` and `received_at`. The quarantine files add `reject_reason`, one of `NULL_TIMESTAMP`, `MISSING_VALUE`, `SENTINEL_VALUE`, `OUT_OF_RANGE`, `FLAGGED`, `DUPLICATE_KEY`, `SHORT_ROW`.
 
 ## Quarantine summary
 
@@ -98,6 +117,8 @@ Not a rejection, but a coverage gap: 294 more hourly weather observations do not
 Before the duplicate-file rule (see Decisions), the demand quarantine showed 16,082 rows. All were repeat copies of 2026 data, not bad values.
 
 ## Results
+
+Demand in every row below is province-wide Ontario Demand. The weather is Toronto only.
 
 How the test is set up: the model learns from 2015-2022 and is scored on 2023-2025, which it has never seen (time-based split, `src/wdp/config.py: TEST_START_UTC`). Scores are RMSE and MAE in MW and R-squared on the test years. R-squared is the share of the hour-to-hour variation in test-year demand that the model accounts for. It describes how well the model fits, not what causes demand.
 
@@ -137,7 +158,7 @@ The difference is R-squared -0.0001 and RMSE +0.1 MW. The 10 extra hours are all
 
 - Explanatory power, not causation. These scores say how well a model fits unseen years, not why demand moves.
 - Season is separated only by month. Month is a coarse stand-in: daylight hours, the school year and industrial schedules change within a month too, so part of the +0.178 weather gain beyond month may still be seasonal. The month and calendar effects are added together, not allowed to interact.
-- One city's weather stands in for a whole province. Toronto is the largest load centre but not all of Ontario.
+- One city's weather stands in for a whole province. Demand is province-wide (`ontario_demand_mw`), but temperature comes from one Toronto station, so weather elsewhere in Ontario is not measured. Whether Toronto is representative of the rest of the province has not been tested here.
 - One station (Toronto City). 304 of 96,432 hours (0.3%) have no clean temperature and are not in the model.
 - Holidays are the 9 statutory Ontario holidays on their actual dates. Civic Holiday, Easter Monday and weekend substitute days are not flagged, and nearby "bridge" days are not either.
 - 2020 (the pandemic) stays in the training years and is not treated specially.
