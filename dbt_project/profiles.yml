@@ -30,3 +30,10 @@ weather_demand:
       threads: 4
       settings:
         TimeZone: UTC
+    # Synthetic fixture (wdp.ci_fixture), used by CI to run the models where the real data does not exist.
+    ci:
+      type: duckdb
+      path: ../data/warehouse_ci.duckdb
+      threads: 4
+      settings:
+        TimeZone: UTC

@@ -69,7 +69,7 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 python -m venv .venv && source .venv/bin/activate
 make setup      # installs polars, duckdb, dbt-duckdb, pytest
 make test       # unit tests first
-                # (GitHub Actions runs the same unit tests on every push: .github/workflows/tests.yml)
+                # (GitHub Actions runs the same unit tests on every push, plus a dbt build on synthetic data: .github/workflows/tests.yml)
 make all
 ```
 
@@ -95,6 +95,8 @@ Everything under `data/` is git-ignored (so are the `.duckdb` files). The reposi
 - **Every full download adds about 4 GB.** `ingest-eccc` takes about 13 minutes. Re-running it only when a revision check is wanted keeps the folder from growing without bound. Nothing deletes old pulls, by design; removing them is a manual decision.
 - **Backup.** The raw folder is the one thing that is not reproducible, and it is not backed up by git. It lives on one laptop. If the raw files are lost, the code can re-download current data, but the project would lose the exact inputs behind the published numbers, and only the manifest's hashes would show they had changed.
 - **Dropped on purpose.** The per-row demand and weather data is not committed because of its size and because it is public data that can be re-fetched. The project's own outputs worth keeping (`zone_station_weights.csv`) are small and are committed.
+
+**dbt in CI (2026-12-04).** The second GitHub Actions job (`dbt-fixture`) runs `python -m wdp.ci_fixture` and then `dbt build` for the Toronto mart on that output, target `ci`. The fixture is **synthetic**: a formula (no randomness) for temperature and demand at the Toronto station for every hour of 2015-2025, labelled `SYNTHETIC` in its columns and written to `data/ci_fixture/`, never to `data/clean`. It exists so the SQL and its 32 checks (calendar anchors, holidays, joins, ranges, uniqueness) run on every push without the real data. It says nothing about the real data or any number in this README. The zone-weighted models are not built in CI (they need the 35 other stations). Checked locally with the same commands: all 32 checks pass, the mart has all 96,432 hours, and a copy of the fixture with one demand value set to 99,999 MW fails the build (`assert_demand_in_range`). Not checked: the job on GitHub itself, which needs a push.
 
 ## Sources
 

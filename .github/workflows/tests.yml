@@ -1,7 +1,10 @@
 name: tests
 
-# Unit tests only. They use small synthetic data, so no raw or clean data files are needed.
-# The pipeline itself (ingest, clean, dbt build, analysis) is run locally with `make all`.
+# Two jobs, neither needs the real data files:
+#   pytest: the unit tests (small synthetic data).
+#   dbt-fixture: builds the dbt models and runs their tests on SYNTHETIC data (wdp.ci_fixture), to catch SQL and
+#     test breakage. It says nothing about the real data.
+# The real pipeline (ingest, clean, dbt build, analysis) is run locally with `make all`.
 on:
   push:
   pull_request:
@@ -16,3 +19,19 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: python -m pytest -q
+
+  dbt-fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python -m wdp.ci_fixture
+      - name: dbt build on the synthetic fixture
+        working-directory: dbt_project
+        run: >
+          dbt build --profiles-dir . --target ci --select +hourly_demand_weather
+          --indirect-selection cautious
+          --vars "{clean_dir: ../data/ci_fixture, weather_file: ../data/ci_fixture/weather.parquet}"
