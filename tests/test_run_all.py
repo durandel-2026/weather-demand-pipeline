@@ -13,7 +13,7 @@ def test_steps_have_unique_names_and_the_dependency_order_the_pipeline_needs():
     for before, after in [("ingest-eccc", "clean-data"), ("station-coverage", "check-stations"), ("station-coverage", "station-quality"), ("clean-data", "dbt"),
                           ("dbt", "zone-stations"), ("station-quality", "zone-stations"), ("zone-stations", "check-seed"),
                           ("check-seed", "dbt-zone-a"), ("dbt-zone-a", "station-compare"), ("dbt-zone-b", "station-compare"),
-                          ("dbt", "compare"), ("dbt", "rolling-origin"), ("rolling-origin", "rolling-no-shift"), ("rolling-no-shift", "rolling-intervals"), ("rolling-intervals", "manifest")]:
+                          ("dbt", "compare"), ("dbt", "rolling-origin"), ("rolling-origin", "rolling-no-shift"), ("rolling-no-shift", "rolling-intervals"), ("rolling-intervals", "retrain-window"), ("retrain-window", "manifest")]:
         assert order[before] < order[after], f"{before} must come before {after}"
 
 
@@ -26,7 +26,7 @@ def test_skip_network_removes_only_the_download_steps():
 def test_only_accepts_step_and_group_names_and_keeps_pipeline_order():
     chosen = [s.name for s in select(STEPS, only=["crosscheck", "analysis"])]
     assert chosen[0] == "crosscheck" and chosen[1:] == ["baseline", "compare", "errors", "level-shift",
-                                                         "raw-vs-clean", "station-compare", "rolling-origin", "rolling-no-shift", "rolling-intervals"]
+                                                         "raw-vs-clean", "station-compare", "rolling-origin", "rolling-no-shift", "rolling-intervals", "retrain-window"]
 
 
 def test_start_at_a_step_and_unknown_names_are_errors():

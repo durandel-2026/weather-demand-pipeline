@@ -67,6 +67,7 @@ STEPS = (
     Step("rolling-origin", (PY, "-m", "wdp.rolling_origin"), "does the weather gain hold when the cut moves?", "analysis"),
     Step("rolling-no-shift", (PY, "-m", "wdp.rolling_no_shift"), "same, with the level shift removed (diagnostic)", "analysis"),
     Step("rolling-intervals", (PY, "-m", "wdp.rolling_intervals"), "95% intervals on the yearly weather gains", "analysis"),
+    Step("retrain-window", (PY, "-m", "wdp.retrain_window"), "retraining on all earlier years or the last 4 (exploratory)", "analysis"),
     Step("manifest", (PY, "-m", "wdp.manifest"), "record inputs (hashes), row counts and git commit for this run"),
 )
 
