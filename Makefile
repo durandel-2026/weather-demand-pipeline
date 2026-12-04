@@ -1,6 +1,6 @@
 PY ?= python
 
-.PHONY: setup ingest station-coverage clean-data profile dbt station-quality zone-stations check-seed dbt-zones crosscheck analysis manifest test all
+.PHONY: setup ingest station-coverage check-stations clean-data profile dbt station-quality zone-stations check-seed dbt-zones crosscheck analysis manifest test all
 
 setup:
 	$(PY) -m pip install -e ".[dev]"
@@ -11,6 +11,9 @@ ingest:
 
 station-coverage:
 	$(PY) -m wdp.run_all --only station-coverage
+
+check-stations:
+	$(PY) -m wdp.run_all --only check-stations
 
 clean-data:
 	$(PY) -m wdp.run_all --only clean-data

@@ -44,6 +44,8 @@ STEPS = (
          "pull Ontario-wide and zonal IESO demand, raw", "ingest", network=True),
     Step("station-coverage", (PY, "scripts/station_coverage.py"),
          "which Ontario stations are eligible (row counts from the ECCC API)", network=True),
+    Step("check-stations", (PY, "-m", "wdp.check_stations"),
+         "fail if config.ECCC_STATIONS differs from the station-coverage output"),
     Step("clean-data", (PY, "-m", "wdp.clean"), "raw -> typed Parquet, quarantine with reasons"),
     Step("profile", (PY, "-m", "wdp.profile"), "counts per claim: coverage, gaps, duplicates, flags"),
     Step("dbt", (*DBT,), "staging, mart, and the dbt tests (Toronto temperature)", cwd="dbt_project"),

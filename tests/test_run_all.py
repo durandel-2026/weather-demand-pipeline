@@ -10,7 +10,7 @@ def test_steps_have_unique_names_and_the_dependency_order_the_pipeline_needs():
     assert len(names) == len(set(names))
     order = {n: i for i, n in enumerate(names)}
     # each step needs the one before it to have run
-    for before, after in [("ingest-eccc", "clean-data"), ("station-coverage", "station-quality"), ("clean-data", "dbt"),
+    for before, after in [("ingest-eccc", "clean-data"), ("station-coverage", "check-stations"), ("station-coverage", "station-quality"), ("clean-data", "dbt"),
                           ("dbt", "zone-stations"), ("station-quality", "zone-stations"), ("zone-stations", "check-seed"),
                           ("check-seed", "dbt-zone-a"), ("dbt-zone-a", "station-compare"), ("dbt-zone-b", "station-compare"),
                           ("dbt", "compare"), ("dbt", "rolling-origin"), ("rolling-origin", "manifest")]:
