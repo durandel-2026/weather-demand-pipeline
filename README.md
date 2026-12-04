@@ -215,6 +215,38 @@ The difference is R-squared -0.0001 and RMSE +0.1 MW. The 10 extra hours are all
 
 Fixed EST is slightly better on RMSE and R-squared in all four models (by 6 to 11 MW). Mean absolute error is mixed: Toronto local is 3 MW better for the weather model and 1 to 7 MW worse for the other three. The gap is small, so this is a tie-breaker and not a finding. The two clocks only differ during daylight saving (about March to November), so a small gap is expected. The script rebuilds the default clock when it finishes.
 
+## Ontario weather stations and zone assignment
+
+Toronto alone may not represent a province. This section records how a wider set of stations was chosen, step by step, before any model used them. Nothing here touches the test years.
+
+**Candidates (`scripts/station_coverage.py`).** The ECCC station list was filtered to hourly stations in Ontario with data across 2015-2025 (83 stations), then to those with at least 97% of hours in every year (44), then to one station per site, within 0.06 degrees (40 incl. Toronto City). All 40 were downloaded in full (all fields), raw and untouched, 440 files. The clean step keeps the same 5 fields as before (station, time, temperature, flag, name), so no extra field was needed.
+
+**Quality (`scripts/station_quality.py`).** Rules were set before the run: usable temperatures in at least 97% of hours in every year, no run of identical readings longer than 72 h, at most 1% of hours more than 10 C from the mean of the 3 nearest stations. 35 of 40 pass. Failed: Red Lake A (86.0% in its worst year), Peterborough A (96.2%), Egbert CS (96.8%), Mount Forest (96.99%, a hair under the bar), Moosonee (2.8% of hours far from its neighbours, but its neighbours are 250-300 km away, so that test is weak for it). The bar was kept as set. Cleaning: 3,840,320 rows clean and 3,766 quarantined (all `MISSING_VALUE`, 0.1%). Years in this check are fixed-EST years.
+
+**Zonal demand (`src/wdp/zonal.py`, `clean_zonal`).** IESO's yearly zonal files (10 zones) were downloaded raw. The 2017 file writes dates with slashes, and without normalising them all 8,760 rows had no timestamp (fixed, tested). An hour is quarantined as `ZONE_SUM_MISMATCH` when the 10 zones differ from the Ontario-wide demand (from the cleaned demand file) by more than 5% (`ZONAL_MAX_GAP_SHARE`). Result: 96,265 clean hours, 166 quarantined (0.17%; 60 in 2016, 68 in 2017). **The 5% was chosen after looking at the gap distribution** (zones normally sit within about 0.5%), not before. IESO's own zonal file also disagrees with the Ontario-wide file on 22 hours (up to 9,197 MW); the Ontario-wide file is the reference. Zone shares of demand in 2015-2022: Toronto 36.9%, Southwest 20.0%, West 10.1%, Northeast 7.8%, Ottawa 6.1%, Essa 6.1%, East 6.1%, Northwest 3.2%, Niagara 3.1%, Bruce 0.5%.
+
+**Which station for which zone (`python -m wdp.zone_stations`).** The mapping of IESO zones to cities could not be verified from IESO sources, so the assignment is data-driven and uses training years only (2015-2022, 69,975 clean zonal hours; 2023 onward is never read). For each zone and each of the 35 passing stations: heating and cooling degrees at 18 C (the dbt `base_temp_c`), weekday x hour x holiday averages removed from both the zone's demand and the degrees, then R-squared of the leftover demand on the two degree columns. Rule fixed before the run: **highest R-squared wins**. Stability (same ranking on 2015-2018 and on 2019-2022 separately) is reported, not used to choose. Full top-5 per zone: `data/zone_station_ranking.csv` (not committed; rerun the command).
+
+| Zone | Share | Station chosen | R-squared | Runner-up (R-squared) | Same pick in both halves? |
+|---|---|---|---|---|---|
+| Toronto | 36.9% | Toronto City | 0.754 | Toronto Intl A (0.724) | yes |
+| Southwest | 20.0% | Toronto City | 0.672 | Toronto Intl A (0.647) | yes |
+| West | 10.1% | Toronto City | 0.480 | Toronto Intl A (0.458) | yes |
+| Northeast | 7.8% | Sudbury A | 0.712 | Earlton A (0.705) | yes |
+| Ottawa | 6.1% | Ottawa CDA RCS | 0.540 | Ottawa Intl A (0.520) | yes |
+| Essa | 6.1% | Toronto City | 0.639 | Toronto Intl A (0.628) | yes |
+| East | 6.1% | Kingston A | 0.353 | Toronto City (0.344) | yes |
+| Northwest | 3.2% | Dryden Regional | 0.6230 | Kenora A (0.6229) | **no** (Dryden / Kenora) |
+| Niagara | 3.1% | Toronto City | 0.628 | Toronto Intl A (0.595) | yes |
+| Bruce | 0.5% | Goderich | 0.089 | Port Weller (0.089) | **no** (Ottawa CDA / Port Weller) |
+
+What to make of it, stated plainly:
+- **The data picked Toronto City for 5 of 10 zones** (Toronto, Southwest, West, Essa, Niagara), which together carry 76.2% of demand. So the "10 stations" are really 6 distinct ones: Toronto City, Sudbury A, Ottawa CDA RCS, Kingston A, Dryden Regional, Goderich. The picks outside the Toronto area match geography (Sudbury for Northeast, Ottawa for Ottawa, Kingston for East, Dryden in the Northwest). I did not force a different station for the southern zones. One possible reading is that Toronto City is simply a good proxy for weather over southern Ontario, which is plausible but not tested here.
+- **Margins are small.** Within each zone the top two differ by 0.0001 to 0.033 R-squared. Northwest is a coin flip between two stations about 100 km apart (0.6230 vs 0.6229), and the two halves of the training years disagree.
+- **Bruce is not well explained by any station** (R-squared 0.09 at best, picks unstable). It is 0.5% of demand, so it is immaterial to the weighted temperature, but its pick means nothing.
+- Station choice used R-squared on each station's own available hours (about 69,000-70,000 hours per pair), not a common set of hours.
+- This ranks stations by how well they track one zone's demand beyond calendar effects. It says nothing about why.
+
 ## Limitations
 
 - Explanatory power, not causation. These scores say how well a model fits unseen years, not why demand moves.

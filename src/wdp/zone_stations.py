@@ -1,0 +1,116 @@
+"""Which weather station best tracks each IESO zone's demand? (training years only)
+
+For each of the 10 zones and each station that passed the quality checks:
+  1. take the zone's clean hourly demand and the station's hourly temperature, 2015-2022 only
+     (hours before config.TEST_START_UTC; test years are never read here),
+  2. turn temperature into heating and cooling degrees (base temperature from dbt_project.yml),
+  3. remove the weekday x hour x holiday average from the demand and from both degree columns
+     (the calendar baseline's cells, so we only measure what calendar does not already explain),
+  4. regress the demand left over on the two degree columns and keep the R-squared.
+The station with the highest R-squared is the zone's station. Written to data/zone_station_ranking.csv.
+
+Rule fixed before running: highest R-squared wins. Stability is reported, not used to choose:
+the same ranking on 2015-2018 and on 2019-2022 separately, to show whether the pick depends on the years.
+Run: python -m wdp.zone_stations     (after `python -m wdp.clean` and `dbt build`)
+"""
+import csv
+
+import polars as pl
+import yaml
+
+from . import config
+from .modeling import load_mart
+from .zonal import ZONES
+
+KEYS = ["est_dow", "est_hour", "is_holiday"]
+MIN_HOURS = 20_000  # a station needs at least this many overlapping training hours with a zone to be ranked
+
+
+def base_temp_c() -> float:
+    cfg = yaml.safe_load((config.ROOT / "dbt_project" / "dbt_project.yml").read_text())
+    return float(cfg["vars"]["base_temp_c"])
+
+
+def passing_stations() -> list:
+    rows = csv.DictReader(open(config.DATA / "station_quality.csv", encoding="utf-8"))
+    return [r["climate_id"] for r in rows if r["passes"] == "True"]
+
+
+def _demean(df: pl.DataFrame, cols: list) -> pl.DataFrame:
+    """Subtract each column's average within its weekday x hour x holiday cell (cells from these rows)."""
+    return df.with_columns([(pl.col(c) - pl.col(c).mean().over(KEYS)).alias(c) for c in cols])
+
+
+def r_squared(df: pl.DataFrame) -> float:
+    """R-squared of y on hdd and cdd, all already centred (cell averages removed), from the
+    2x2 normal equations: R2 = (b . Sxy) / Syy with b = Sxx^-1 Sxy. No numpy needed."""
+    s = df.select(
+        (pl.col("hdd") ** 2).sum().alias("hh"), (pl.col("hdd") * pl.col("cdd")).sum().alias("hc"),
+        (pl.col("cdd") ** 2).sum().alias("cc"), (pl.col("hdd") * pl.col("y")).sum().alias("hy"),
+        (pl.col("cdd") * pl.col("y")).sum().alias("cy"), (pl.col("y") ** 2).sum().alias("yy")).row(0)
+    hh, hc, cc, hy, cy, yy = s
+    det = hh * cc - hc * hc
+    if det <= 0:
+        return 0.0  # no variation in the degree columns
+    bh, bc = (cc * hy - hc * cy) / det, (hh * cy - hc * hy) / det
+    return (bh * hy + bc * cy) / yy
+
+
+def rank_stations(zone_df: pl.DataFrame, temps: pl.DataFrame, base_c: float, min_hours: int = MIN_HOURS) -> pl.DataFrame:
+    """zone_df: hour_start_utc, KEYS, `y`. temps: hour_start_utc, station_id, temp_c.
+    Returns one row per station: station_id, hours, r2 (best first)."""
+    out = []
+    for sid, t in temps.group_by("station_id"):
+        j = zone_df.join(t.select("hour_start_utc", "temp_c"), on="hour_start_utc", how="inner")
+        if j.height < min_hours:
+            continue
+        j = j.with_columns(
+            (base_c - pl.col("temp_c")).clip(lower_bound=0).alias("hdd"),
+            (pl.col("temp_c") - base_c).clip(lower_bound=0).alias("cdd"),
+        )
+        j = _demean(j, ["y", "hdd", "cdd"])
+        out.append({"station_id": sid[0], "hours": j.height,
+                    "r2": r_squared(j)})
+    return pl.DataFrame(out, schema={"station_id": pl.String, "hours": pl.Int64, "r2": pl.Float64}).sort("r2", descending=True)
+
+
+def main() -> None:
+    pl.Config.set_tbl_formatting("ASCII_MARKDOWN")
+    pl.Config.set_tbl_rows(-1)
+    base_c = base_temp_c()
+    keep = passing_stations()
+    names = {r["climate_id"]: r for r in csv.DictReader(open(config.DATA / "station_coverage.csv", encoding="utf-8"))}
+
+    cal = load_mart().select("hour_start_utc", *KEYS)
+    cut = config.TEST_START_UTC
+    cal = cal.filter(pl.col("hour_start_utc") < cut)
+    zonal = pl.read_parquet(config.CLEAN / "zonal.parquet").filter(pl.col("hour_start_utc") < cut)
+    weather = (pl.read_parquet(config.CLEAN / "weather.parquet")
+               .filter(pl.col("station_id").is_in(keep) & (pl.col("utc_ts") < cut))
+               .with_columns(pl.col("utc_ts").dt.truncate("1h").alias("hour_start_utc"))
+               .group_by("hour_start_utc", "station_id").agg(pl.col("temp_c").mean()))
+    print(f"base temperature {base_c} C | {len(keep)} stations | {zonal.height:,} clean zonal training hours "
+          f"(all before {cut:%Y-%m-%d %H:%M} UTC)")
+
+    halves = {"2015-2018": pl.col("hour_start_utc") < pl.datetime(2019, 1, 1, 5, time_zone="UTC"),
+              "2019-2022": pl.col("hour_start_utc") >= pl.datetime(2019, 1, 1, 5, time_zone="UTC")}
+    rows = []
+    for zone in (z.lower() for z in ZONES):
+        z = zonal.select("hour_start_utc", pl.col(zone).alias("y")).drop_nulls().join(cal, on="hour_start_utc")
+        full = rank_stations(z, weather, base_c)
+        pick = {name: rank_stations(z.filter(f), weather.filter(f), base_c)["station_id"][0] for name, f in halves.items()}
+        for rank, r in enumerate(full.head(5).iter_rows(named=True), 1):
+            s = names[r["station_id"]]
+            rows.append({"zone": zone, "rank": rank, "climate_id": r["station_id"], "name": s["name"],
+                         "lat": s["lat"], "lon": s["lon"], "hours": r["hours"], "r2": round(r["r2"], 4),
+                         "pick_2015_2018": pick["2015-2018"], "pick_2019_2022": pick["2019-2022"]})
+    with open(config.DATA / "zone_station_ranking.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    print(pl.DataFrame(rows))
+    print("wrote data/zone_station_ranking.csv")
+
+
+if __name__ == "__main__":
+    main()

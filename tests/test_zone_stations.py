@@ -1,0 +1,36 @@
+from datetime import datetime, timedelta, timezone
+
+import polars as pl
+
+from wdp.zone_stations import rank_stations
+
+
+def _hours(n):
+    start = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    return [start + timedelta(hours=i) for i in range(n)]
+
+
+def test_station_that_drives_the_zone_ranks_first_and_calendar_is_removed():
+    hrs = _hours(24 * 120)
+    temp_a = [(-10 + 45 * ((i * 37) % 100) / 100) for i in range(len(hrs))]   # cold to warm, irregular
+    temp_b = [(-10 + 45 * ((i * 53 + 17) % 100) / 100) for i in range(len(hrs))]  # unrelated pattern
+    # demand = a calendar pattern by hour of day (must be ignored) + 50 MW per heating degree of station A
+    y = [1000 + 30 * (h.hour % 24) + 50 * max(18 - t, 0) for h, t in zip(hrs, temp_a)]
+    zone = pl.DataFrame({"hour_start_utc": hrs, "y": y,
+                         "est_dow": [h.weekday() for h in hrs], "est_hour": [h.hour for h in hrs],
+                         "is_holiday": [False] * len(hrs)})
+    temps = pl.concat([
+        pl.DataFrame({"hour_start_utc": hrs, "station_id": "A", "temp_c": temp_a}),
+        pl.DataFrame({"hour_start_utc": hrs, "station_id": "B", "temp_c": temp_b}),
+    ])
+    ranked = rank_stations(zone, temps, 18.0, min_hours=100)
+    assert ranked["station_id"].to_list()[0] == "A"
+    assert ranked["r2"][0] > 0.95 and ranked["r2"][1] < 0.2
+
+
+def test_station_with_too_few_overlapping_hours_is_not_ranked():
+    hrs = _hours(500)
+    zone = pl.DataFrame({"hour_start_utc": hrs, "y": [1.0 * i for i in range(500)],
+                         "est_dow": [0] * 500, "est_hour": [0] * 500, "is_holiday": [False] * 500})
+    temps = pl.DataFrame({"hour_start_utc": hrs[:50], "station_id": "A", "temp_c": [5.0] * 50})
+    assert rank_stations(zone, temps, 18.0, min_hours=100).height == 0
