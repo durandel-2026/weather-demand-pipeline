@@ -71,9 +71,9 @@ make test       # unit tests first
 make all
 ```
 
-`make all` runs, in order: `ingest` (all 40 ECCC stations, Ontario-wide demand and the 10 zonal files; about 4 GB), `station-coverage`, `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zones`, `crosscheck`, `analysis`.
+The steps are defined once, in `src/wdp/run_all.py`, and run in order with plain Python, so `make` is optional: `python -m wdp.run_all` (everything), `--list` (the steps), `--skip-network` (everything except the downloads), `--from clean-data`, `--only analysis,crosscheck`, `--dry-run`. It stops at the first failing step. The Makefile targets just call it. The order is: `ingest-eccc` and `ingest-ieso` (all 40 ECCC stations about 4 GB, Ontario-wide demand, the 10 zonal files), `station-coverage`, `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zone-a`, `dbt-zone-b`, `crosscheck`, then the seven analysis modules.
 
-`make` is not installed on the Windows machine this was developed on, so the Makefile itself has never been executed here. On 2026-12-04 every step after `ingest` and `station-coverage` was run by hand in that order and passed, and the stored results reproduced (differences of about 1e-13, from floating-point order). `ingest` and `station-coverage` were not re-run in that check, so they are the part not tested as a chain.
+Checked on 2026-12-04 by running `python -m wdp.run_all --skip-network`: all 16 steps exited 0 (about 3 minutes, most of it cleaning and the raw-vs-clean build) and `data/model_results.json` was unchanged to within 1e-9. The unit tests cover the step order, selection and stop-on-failure. Not run in that check: the three download steps (`ingest-eccc`, `ingest-ieso`, `station-coverage`), which would re-download about 4 GB. `make` is not installed on the Windows machine this was developed on, so the Makefile itself has never been executed; it only forwards to the runner.
 
 ## Sources
 
