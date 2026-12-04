@@ -37,6 +37,7 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 | 7. Calendar baseline | `python -m wdp.baseline` | `src/wdp/baseline.py`, `modeling.py`, `split.py` |
 | 8. Baseline, + month, + weather, + both | `python -m wdp.compare` | `src/wdp/compare.py`, `weather_model.py`, `season.py` |
 | 9. Raw vs cleaned weather | `python -m wdp.raw_vs_clean` | `src/wdp/raw_vs_clean.py` |
+| 10. Errors by year, season, time of day | `python -m wdp.errors` | `src/wdp/errors.py` |
 
 ## Run it
 
@@ -152,6 +153,35 @@ Check on the fit: for both weather models, on the training data the leftover err
 
 **Is the weather gain just a finer-season effect?** Month is coarse, so some of the weather gain beyond month could still be seasonal. To test that, the month effect was replaced with a week-of-year effect (52 values, `est_week` in the mart, same models). Week alone raises R-squared from 0.379 to 0.612 (month: 0.593). Adding weather on top raises it to 0.776 (+0.164, RMSE 1,451 to 1,102 MW, -24.1%). The weather gain beyond season was +0.178 with month and is +0.164 with week, so about 92% of it survives a season with four times as many values. The fitted slopes beyond week are +119.7 MW per heating degree C and +472.6 MW per cooling degree C (beyond month: +121.9 and +486.4). Week shows the weather result does not depend much on how coarse the season is. It does not remove all seasonal confounding (daylight hours and the school calendar still vary within a week), and it describes the 2023-2025 fit only, not a cause.
 
+**Where are the models wrong?** `python -m wdp.errors` scores the same six models and the same 26,274 test hours by year, season and time of day (RMSE, MAE and bias; bias is the average of actual minus predicted, so positive means the model predicts too low). Full tables are printed by the script and saved in `data/model_results.json`. The main ones, for the calendar baseline and the best model (calendar + week + weather):
+
+| Test year | Hours | RMSE baseline | RMSE best | Bias baseline | Bias best |
+|---|---|---|---|---|---|
+| 2023 | 8,754 | 1,452 | 812 | +220 | +414 |
+| 2024 | 8,777 | 1,702 | 1,043 | +554 | +742 |
+| 2025 | 8,743 | 2,262 | 1,377 | +1,194 | +1,150 |
+
+| Season (EST months) | Hours | RMSE baseline | RMSE + month | RMSE + weather | RMSE best |
+|---|---|---|---|---|---|
+| Winter (Dec-Feb) | 6,504 | 2,173 | 1,385 | 1,497 | 1,163 |
+| Spring (Mar-May) | 6,613 | 1,364 | 1,129 | 821 | 984 |
+| Summer (Jun-Aug) | 6,617 | 2,371 | 2,013 | 1,435 | 1,204 |
+| Autumn (Sep-Nov) | 6,540 | 1,134 | 1,258 | 1,077 | 1,042 |
+
+| Time of day (EST) | Hours | RMSE baseline | RMSE best |
+|---|---|---|---|
+| Overnight 0-5 | 6,574 | 1,520 | 1,033 |
+| Morning 6-11 | 6,560 | 1,763 | 1,098 |
+| Afternoon 12-17 | 6,565 | 2,190 | 1,264 |
+| Evening 18-23 | 6,575 | 1,811 | 993 |
+
+What the tables say, in plain terms:
+- **The level shift is now most of what is left.** Every model predicts too low in every year, and more so each year: for the best model the bias is +414 MW in 2023 and +1,150 MW in 2025. Bias accounts for 26% of its squared error in 2023, 51% in 2024 and 70% in 2025 (overall 49%; for the plain baseline it is 13%). So once weather and season are in, about half of what is left is demand sitting higher than in 2015-2022, which a model trained on those years cannot know. More weather terms would not fix that; a trend or a later training window might (not tried).
+- **The weather gain is not the same everywhere.** It is largest in summer (RMSE 2,371 to 1,204) and winter (2,173 to 1,163), where temperature swings are largest, and small in autumn (1,134 to 1,042). Autumn is the one season where adding the month makes the baseline worse (1,134 to 1,258), (the bias goes from +22 to +730 MW once the month is added; I did not investigate why).
+- **Weather alone cannot stand in for season in winter.** The weather model without month (RMSE 1,497) is worse than the month model with no weather (1,385) in winter, but much better in spring (821 vs 1,129) and summer. In spring the weather-only model is also better than the one with month (821 vs 990); I did not investigate why, so read it as an observation.
+- **The afternoon is hardest, the evening easiest for the best model.** Afternoon RMSE is 1,264 against 993 in the evening. The weather gain is biggest in the afternoon (2,190 to 1,264), when heating and cooling load peak with temperature. Bias is similar through the day (+680 to +850 MW for the weather models), so it does not depend on time of day.
+- These are descriptions of how the fit behaves on 2023-2025. They are not causes.
+
 **Does cleaning change the answer?** No, not measurably. The cleaning step removed 10 of 96,138 weather rows (all with no temperature) and nothing else. `python -m wdp.raw_vs_clean` runs the same models on cleaned weather and on every downloaded row with no rules applied, reading a missing temperature as 0 C, which is the naive handling:
 
 | Weather input | Hours (train / test) | R-squared (+weather) | RMSE (MW) | Heat slope | Cool slope |
@@ -186,6 +216,6 @@ Fixed EST is slightly better on RMSE and R-squared in all four models (by 6 to 1
 ## Next steps
 
 - Season by daylight hours or an annual smooth curve instead of week of year (week of year is done: the weather gain beyond season fell from +0.178 to +0.164).
-- Check the level shift: compare errors by test year (2023, 2024, 2025).
+- Level shift: errors by test year are done (bias grows from +414 to +1,150 MW for the best model). Next: try a trend or a later training window and see whether the bias shrinks.
 - Try a second Toronto station or a Toronto-area average.
 - Optional: point-in-time snapshots, only if profiling shows revisions.

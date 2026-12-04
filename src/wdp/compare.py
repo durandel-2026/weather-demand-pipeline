@@ -14,40 +14,40 @@ from .split import time_split
 from .weather_model import fit_weather_model, predict_weather_model
 
 
-def score_all_models(mart) -> dict:
-    """Fit the four models on the training years of `mart`, score them on the test years."""
+def predict_all_models(mart):
+    """Fit six models on the training years of `mart`. Returns (test, models, fits) where
+    `models` maps a name to that model's `pred` Series on the test rows (same row order for all)
+    and `fits` holds each weather model's fitted slopes."""
     train, test = time_split(mart)
+    preds, fits = {}, {}
 
     base = predict_calendar_baseline(fit_calendar_baseline(train), test)
-    base_score = score(base[TARGET], base["pred"])
-    base_score["fallback_rows"] = int(base["used_fallback"].sum())
-
-    season = predict_season_baseline(fit_season_baseline(train), test)
-    season_score = score(season[TARGET], season["pred"])
+    preds["calendar"] = base["pred"]
+    fits["fallback_rows"] = int(base["used_fallback"].sum())
 
     wm = fit_weather_model(train)
-    weather = predict_weather_model(wm, test)
-    w_score = score(weather[TARGET], weather["pred"])
-    w_score["heat_mw_per_degree"] = wm["heat_mw_per_degree"]
-    w_score["cool_mw_per_degree"] = wm["cool_mw_per_degree"]
+    preds["calendar_weather"] = predict_weather_model(wm, test)["pred"]
+    fits["calendar_weather"] = wm
 
-    sw_model = fit_season_weather_model(train)
-    sw = predict_season_weather_model(sw_model, test)
-    sw_score = score(sw[TARGET], sw["pred"])
-    sw_score["heat_mw_per_degree"] = sw_model["heat_mw_per_degree"]
-    sw_score["cool_mw_per_degree"] = sw_model["cool_mw_per_degree"]
+    for season, label in (("est_month", "month"), ("est_week", "week")):
+        preds[f"calendar_{label}"] = predict_season_baseline(fit_season_baseline(train, season), test)["pred"]
+        sw_model = fit_season_weather_model(train, season)
+        preds[f"calendar_{label}_weather"] = predict_season_weather_model(sw_model, test)["pred"]
+        fits[f"calendar_{label}_weather"] = sw_model
+    return test, preds, fits
 
-    # Finer season: week of year (52 values) instead of month (12 values).
-    week = predict_season_baseline(fit_season_baseline(train, "est_week"), test)
-    week_score = score(week[TARGET], week["pred"])
-    ww_model = fit_season_weather_model(train, "est_week")
-    ww = predict_season_weather_model(ww_model, test)
-    ww_score = score(ww[TARGET], ww["pred"])
-    ww_score["heat_mw_per_degree"] = ww_model["heat_mw_per_degree"]
-    ww_score["cool_mw_per_degree"] = ww_model["cool_mw_per_degree"]
-    return {"test_rows": test.height, "base": base_score, "season": season_score,
-            "weather": w_score, "season_weather": sw_score,
-            "week": week_score, "week_weather": ww_score}
+
+def score_all_models(mart) -> dict:
+    """Fit the models on the training years of `mart`, score them on the test years."""
+    test, preds, fits = predict_all_models(mart)
+    scores = {name: score(test[TARGET], pred) for name, pred in preds.items()}
+    scores["calendar"]["fallback_rows"] = fits["fallback_rows"]
+    for name in ("calendar_weather", "calendar_month_weather", "calendar_week_weather"):
+        scores[name]["heat_mw_per_degree"] = fits[name]["heat_mw_per_degree"]
+        scores[name]["cool_mw_per_degree"] = fits[name]["cool_mw_per_degree"]
+    return {"test_rows": test.height, "base": scores["calendar"], "season": scores["calendar_month"],
+            "weather": scores["calendar_weather"], "season_weather": scores["calendar_month_weather"],
+            "week": scores["calendar_week"], "week_weather": scores["calendar_week_weather"]}
 
 
 def main() -> None:

@@ -30,6 +30,7 @@ crosscheck:
 analysis:
 	$(PY) -m wdp.baseline
 	$(PY) -m wdp.compare
+	$(PY) -m wdp.errors
 	$(PY) -m wdp.raw_vs_clean
 
 test:
