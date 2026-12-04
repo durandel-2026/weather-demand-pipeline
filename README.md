@@ -2,7 +2,7 @@
 
 A validated data pipeline that joins Environment and Climate Change Canada (ECCC) weather from one Toronto station with IESO's province-wide Ontario hourly demand, quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
 
-> Status: ingest, clean, profile, dbt (25 of 25 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
+> Status: ingest, clean, profile, dbt (26 of 26 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
 
 ## The question
 
@@ -154,7 +154,7 @@ Check on the fit: for both weather models, on the training data the leftover err
 | Cleaned | 69,853 / 26,274 | 0.7179 | 1,237.8 | 145.34 | 576.10 |
 | Raw (missing read as 0 C) | 69,863 / 26,274 | 0.7178 | 1,238.0 | 145.32 | 576.08 |
 
-The difference is R-squared -0.0001 and RMSE +0.1 MW. The 10 extra hours are all in the training years, so the test hours are identical. A pipeline that just drops rows with no temperature gets exactly the cleaned result. The reason the effect is so small is that ECCC's data for this station was already clean: no sentinel values, out-of-range temperatures or duplicates occurred, and only 0.01% of rows were unusable. This says nothing about other stations or other years. The raw path computes its calendar columns in Python, and the script first checks they equal the dbt mart's columns on all 96,127 rows.
+The difference is R-squared -0.0001 and RMSE +0.1 MW. The 10 extra hours are all in the training years, so the test hours are identical. A pipeline that just drops rows with no temperature gets exactly the cleaned result. The reason the effect is so small is that ECCC's data for this station was already clean: no sentinel values, out-of-range temperatures or duplicates occurred, and only 0.01% of rows were unusable. This says nothing about other stations or other years. Both paths run the same dbt models, so they get identical calendar and degree columns. The raw path only swaps in a different weather file (`weather_file` in `dbt_project/dbt_project.yml`, dbt target `raw_path`, written to a separate `data/warehouse_raw.duckdb`).
 
 **Which clock for the calendar: fixed EST or Toronto local time?** Fixed EST, kept as the default. `python -m wdp.clock_compare` builds the mart once per `calendar_clock` setting (same 96,127 hours) and scores all four models on the same 26,274 test hours:
 

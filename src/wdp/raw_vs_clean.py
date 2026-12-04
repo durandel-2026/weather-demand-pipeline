@@ -7,50 +7,46 @@ simply drops rows with no temperature gets exactly the cleaned result, because t
 the only thing the cleaning step removed.
 
 Same demand, same split (train 2015-2022, test 2023-2025), same model for both paths.
+Both paths run the same dbt models; only the weather file differs (var weather_file).
 Run: python -m wdp.raw_vs_clean      (after `python -m wdp.clean` and `dbt build`)
 """
 import json
+import subprocess
+import sys
 
 import polars as pl
 
 from . import config
 from .clean import eccc_to_frame, latest_pulls
-from .modeling import (TARGET, add_calendar_features, add_degrees, fit_calendar_baseline,
-                       load_mart, predict_calendar_baseline, score)
+from .modeling import TARGET, fit_calendar_baseline, load_mart, predict_calendar_baseline, score
 from .split import time_split
 from .weather_model import fit_weather_model, predict_weather_model
 
+RAW_PATH_DIR = config.DATA / "raw_path"
 
-def raw_weather_hourly() -> pl.DataFrame:
-    """Mean temperature per UTC hour from ALL downloaded rows. Missing temperature -> 0 C."""
+
+def write_raw_weather_file() -> None:
+    """Every downloaded ECCC row for the primary station, no rules applied, missing temperature
+    read as 0 C. Written in the same columns as the cleaned weather file so dbt can read it."""
     files = latest_pulls(sorted((config.RAW / "eccc").rglob("*.json")))
-    raw = eccc_to_frame(files).filter(pl.col("station_id") == config.PRIMARY_STATION)
-    return (
-        raw.filter(pl.col("utc_ts").is_not_null())
-        .with_columns(pl.col("utc_ts").dt.truncate("1h").alias("hour_start_utc"),
-                      pl.col("temp_c").fill_null(0.0))
-        .group_by("hour_start_utc").agg(pl.col("temp_c").mean())
-    )
+    raw = eccc_to_frame(files).filter((pl.col("station_id") == config.PRIMARY_STATION)
+                                      & pl.col("utc_ts").is_not_null())
+    RAW_PATH_DIR.mkdir(parents=True, exist_ok=True)
+    raw.select("station_id", "utc_ts", pl.col("temp_c").fill_null(0.0), "temp_flag").write_parquet(
+        RAW_PATH_DIR / "weather.parquet")
 
 
 def build_raw_mart() -> pl.DataFrame:
-    demand = pl.read_parquet(config.CLEAN / "demand.parquet").select("hour_start_utc", TARGET)
-    joined = demand.join(raw_weather_hourly(), on="hour_start_utc", how="inner")
-    return add_degrees(add_calendar_features(joined)).sort("hour_start_utc")
-
-
-def check_python_features_match_dbt(mart: pl.DataFrame) -> None:
-    """The raw path computes calendar and degree columns in Python. Prove they equal dbt's."""
-    mine = add_degrees(add_calendar_features(mart.select("hour_start_utc", "temp_c")))
-    for col in ("est_hour", "est_dow", "is_holiday"):
-        bad = int((mine[col] != mart[col]).sum())
-        if bad:
-            raise SystemExit(f"Python {col} differs from the dbt mart on {bad} rows; do not trust this comparison")
-    for col in ("heating_degrees", "cooling_degrees"):
-        worst = float((mine[col] - mart[col]).abs().max())
-        if worst > 1e-9:
-            raise SystemExit(f"Python {col} differs from the dbt mart by up to {worst}")
-    print(f"check: Python calendar and degree columns equal the dbt mart on all {mart.height:,} rows")
+    """The same dbt models as the cleaned path (so the same calendar and degree columns), pointed
+    at the raw weather file and a separate warehouse."""
+    write_raw_weather_file()
+    cmd = [sys.executable, "-m", "dbt.cli.main", "build", "--profiles-dir", ".", "--target", "raw_path",
+           "--select", "+hourly_demand_weather",
+           "--vars", "{weather_file: ../data/raw_path/weather.parquet}"]
+    out = subprocess.run(cmd, cwd=config.ROOT / "dbt_project", capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit(f"dbt build on the raw weather failed: {out.stdout[-3000:]}")
+    return load_mart("warehouse_raw.duckdb")
 
 
 def run_models(mart: pl.DataFrame) -> dict:
@@ -70,7 +66,6 @@ def run_models(mart: pl.DataFrame) -> dict:
 
 def main() -> None:
     clean_mart = load_mart()
-    check_python_features_match_dbt(clean_mart)
     raw_mart = build_raw_mart()
 
     extra = raw_mart.join(clean_mart.select("hour_start_utc"), on="hour_start_utc", how="anti")

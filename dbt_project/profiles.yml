@@ -10,3 +10,10 @@ weather_demand:
       # two UTC hours into one (see tests/assert_weather_hour_matches_observation.sql).
       settings:
         TimeZone: UTC
+    # Same models on the uncleaned weather, in a separate warehouse so dev is never touched.
+    raw_path:
+      type: duckdb
+      path: ../data/warehouse_raw.duckdb
+      threads: 4
+      settings:
+        TimeZone: UTC

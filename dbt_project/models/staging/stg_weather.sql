@@ -4,4 +4,4 @@ select
     date_trunc('hour', utc_ts) as hour_start_utc,
     temp_c,
     temp_flag
-from read_parquet('{{ var("clean_dir") }}/weather.parquet')
+from read_parquet('{{ var("weather_file") }}')
