@@ -11,3 +11,9 @@ dbt_project/dbt_packages/
 
 # dbt local user id (created on first run)
 dbt_project/.user.yml
+
+# Secrets and local settings: never commit
+.env
+.claude/settings.local.json
+*.pem
+*.key
