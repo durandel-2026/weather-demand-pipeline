@@ -60,6 +60,7 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 | 12. Choose a station per IESO zone (training years only) | `python -m wdp.zone_stations` | `src/wdp/zone_stations.py` |
 | 13. Toronto-only vs weighted multi-station temperature | `python -m wdp.station_compare` | `src/wdp/station_compare.py`, `dbt_project/models/marts/zone_weighted_temp.sql` |
 | 14. Does the weather gain hold when the cut moves? | `python -m wdp.rolling_origin` | `src/wdp/rolling_origin.py` |
+| 15. Same, with the level shift removed (diagnostic) | `python -m wdp.rolling_no_shift` | `src/wdp/rolling_no_shift.py` |
 
 ## Run it
 
@@ -73,7 +74,7 @@ make all
 
 **Dependencies.** `pyproject.toml` declares each direct dependency with a range (the major versions this project was run with; PyYAML is now declared, it was only arriving through dbt). `requirements.lock` lists the exact versions of everything installed when the results in this README were produced (`pip install -r requirements.lock`, then `pip install --no-deps -e .`). Checked on 2026-12-04 in a fresh virtual environment on Windows: the lock installs, `pip check` reports no broken requirements, dbt imports, and the 86 unit tests pass. Not checked: other operating systems, or the full pipeline from the fresh environment (only the unit tests were run). GitHub Actions still installs from `pyproject.toml` (newest versions inside the ranges), so it also tells us if a new release breaks the tests.
 
-The steps are defined once, in `src/wdp/run_all.py`, and run in order with plain Python, so `make` is optional: `python -m wdp.run_all` (everything), `--list` (the steps), `--skip-network` (everything except the downloads), `--from clean-data`, `--only analysis,crosscheck`, `--dry-run`. It stops at the first failing step. The Makefile targets just call it. The order is: `ingest-eccc` and `ingest-ieso` (all 40 ECCC stations about 4 GB, Ontario-wide demand, the 10 zonal files), `station-coverage`, `check-stations` (fails if `config.ECCC_STATIONS` differs from the coverage output), `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zone-a`, `dbt-zone-b`, `crosscheck`, the seven analysis modules, then `manifest`. The last step writes `data/run_manifest.json`: the git commit (and any uncommitted files), package versions, the size and SHA-256 of every raw file the cleaning step read (newest pull of each), rows per stage (clean, quarantine, and hours in each dbt mart), and the hash of the seed and of `model_results.json`. It lets a result be traced to the exact inputs; it is not a lock, and nothing yet compares one manifest with another.
+The steps are defined once, in `src/wdp/run_all.py`, and run in order with plain Python, so `make` is optional: `python -m wdp.run_all` (everything), `--list` (the steps), `--skip-network` (everything except the downloads), `--from clean-data`, `--only analysis,crosscheck`, `--dry-run`. It stops at the first failing step. The Makefile targets just call it. The order is: `ingest-eccc` and `ingest-ieso` (all 40 ECCC stations about 4 GB, Ontario-wide demand, the 10 zonal files), `station-coverage`, `check-stations` (fails if `config.ECCC_STATIONS` differs from the coverage output), `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zone-a`, `dbt-zone-b`, `crosscheck`, the eight analysis modules, then `manifest`. The last step writes `data/run_manifest.json`: the git commit (and any uncommitted files), package versions, the size and SHA-256 of every raw file the cleaning step read (newest pull of each), rows per stage (clean, quarantine, and hours in each dbt mart), and the hash of the seed and of `model_results.json`. It lets a result be traced to the exact inputs; it is not a lock, and nothing yet compares one manifest with another.
 
 Checked on 2026-12-04 by running `python -m wdp.run_all --skip-network`: all 16 steps exited 0 (about 3 minutes, most of it cleaning and the raw-vs-clean build) and `data/model_results.json` was unchanged to within 1e-9. The unit tests cover the step order, selection and stop-on-failure. The three download steps were run for real the same day (`ingest-eccc` 802 s, `ingest-ieso` 17 s, `station-coverage` 11 s, all exit 0). They added a second pull of every file without touching the first (raw files went from 465 to 929), and the pipeline re-run on the new pulls gave the same results to within 1e-9, with cleaning using the newest pull only. The 40 stations in `config.ECCC_STATIONS` match the station-coverage output exactly. The list is still a hand-kept copy, but the new `check-stations` step compares it with the coverage output on every run and stops with the differences if they disagree (it never edits either one; checked by passing it a list with one station removed and one invented). `make` is not installed on the Windows machine this was developed on, so the Makefile itself has never been executed; it only forwards to the runner.
 
@@ -379,6 +380,24 @@ Refitting each year gives a slightly lower error (about 51 MW), but not in every
 | 2025 | 1,377 / +1,150 / 757 | 1,278 / +1,036 / 749 |
 
 The spread barely changes (734 to 736, 757 to 749), so refitting does not follow the hourly pattern any better. It only moves the average level up, and by little: 50 to 115 MW of a 700 to 1,150 MW average error, because demand keeps climbing. This is consistent with the level shift described under Limitations, but that link is inferred and not isolated here. The fixed cut remains the headline because it was set in advance and is the more conservative of the two.
+
+**With the level shift taken out (`python -m wdp.rolling_no_shift`, a diagnostic).** The reason given above for the smaller 2023-2025 gain was inferred. To test it, in each test year each model's own average error was subtracted from its errors, so both models are scored on the spread of their errors only. **Rule fixed before running:** the level-shift explanation is supported if the 2023, 2024 and 2025 values all lie inside the 2018-2022 range of the same measure.
+
+| Test year | RMSE reduction from weather, as scored | RMSE reduction, average error removed | Week-only bias | Week + weather bias (MW) |
+|---|---|---|---|---|
+| 2018 | 45.1% | 44.4% | +247 | +67 |
+| 2019 | 40.8% | 40.8% | -77 | -46 |
+| 2020 (pandemic) | 33.9% | 39.2% | -433 | -452 |
+| 2021 | 43.3% | 43.2% | -137 | -64 |
+| 2022 | 37.5% | 41.1% | +312 | +307 |
+| 2023 | 27.3% | 36.2% | +221 | +414 |
+| 2024 | 25.3% | 40.9% | +530 | +693 |
+| 2025 | 26.5% | 43.8% | +1,115 | +1,036 |
+
+- **Against the rule: not supported, narrowly.** The 2018-2022 range without the average error is 39.2% to 44.4%. 2024 (40.9%) and 2025 (43.8%) are inside it. 2023 (36.2%) is 3 points below it.
+- **Most of the drop goes away.** With the average error removed, the reduction in 2023-2025 is 36-44% instead of 25-27%, close to the earlier years' 39-44%. So the level shift accounts for most of the smaller gain in 2024 and 2025. It does not account for all of 2023.
+- **2023 is not explained here.** Its week-only model had a smaller average error (+221 MW) than the weather model (+414 MW), so the weather model's extra bias takes a larger share. I did not test why. One year is also within normal year-to-year variation, and no intervals were calculated, so I would not read 3 points as a clear departure.
+- **This is a diagnostic, not a result to quote.** Subtracting a year's own average error uses that year's actual demand, which a forecast never has. It says what the weather gain looks like with the level fixed. It does not say a model could reach it.
 
 Limits of this check: the training window grows from 3 to 10 years, so early cuts have less data; each year is one sample and the cuts overlap in their training data, so they are not independent tests; no intervals are given; it uses Toronto temperature, not the weighted multi-station series.
 

@@ -65,6 +65,7 @@ STEPS = (
     Step("raw-vs-clean", (PY, "-m", "wdp.raw_vs_clean"), "what does cleaning change?", "analysis"),
     Step("station-compare", (PY, "-m", "wdp.station_compare"), "Toronto-only vs weighted multi-station", "analysis"),
     Step("rolling-origin", (PY, "-m", "wdp.rolling_origin"), "does the weather gain hold when the cut moves?", "analysis"),
+    Step("rolling-no-shift", (PY, "-m", "wdp.rolling_no_shift"), "same, with the level shift removed (diagnostic)", "analysis"),
     Step("manifest", (PY, "-m", "wdp.manifest"), "record inputs (hashes), row counts and git commit for this run"),
 )
 
