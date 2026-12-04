@@ -1,7 +1,10 @@
 -- One row per demand hour, with Toronto temperature and calendar features.
 -- Inner join on purpose: hours without weather are excluded here and counted in the README.
--- Calendar features use fixed EST (UTC-5) to match how IESO labels its hours. The UTC->EST shift is
--- written ONCE, as est_ts in the demand CTE below; every calendar column derives from it.
+-- Calendar features use the clock chosen by var calendar_clock (dbt_project.yml):
+--   fixed_est (default): UTC-5 all year, how IESO labels its hours.
+--   toronto: America/Toronto local time, which moves with daylight saving.
+-- The UTC -> calendar clock shift is written ONCE, as est_ts in the demand CTE below; every
+-- calendar column derives from it. (The column names say est_ for both clocks.)
 -- is_holiday: the EST calendar date is an Ontario statutory holiday (seed ontario_holidays).
 
 with weather as (
@@ -14,7 +17,13 @@ with weather as (
 demand as (
     select
         *,
-        (hour_start_utc at time zone 'UTC') - interval 5 hour as est_ts  -- naive EST wall clock
+{% if var('calendar_clock') == 'fixed_est' %}
+        (hour_start_utc at time zone 'UTC') - interval 5 hour as est_ts  -- naive fixed-EST wall clock
+{% elif var('calendar_clock') == 'toronto' %}
+        hour_start_utc at time zone 'America/Toronto' as est_ts  -- naive Toronto wall clock
+{% else %}
+        {{ exceptions.raise_compiler_error("calendar_clock must be fixed_est or toronto") }}
+{% endif %}
     from {{ ref('stg_demand') }}
 )
 

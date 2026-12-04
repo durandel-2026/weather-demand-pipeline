@@ -9,6 +9,9 @@ vars:
   clean_dir: "../data/clean"
   primary_station: "6158355"   # Toronto City (matches config.PRIMARY_STATION)
   base_temp_c: 18              # degree-day base temperature
+  # Clock for est_hour / est_dow / est_month / est_date / is_holiday: fixed_est (UTC-5 all year,
+  # IESO's clock) or toronto (America/Toronto, shifts with daylight saving).
+  calendar_clock: fixed_est
 
 models:
   weather_demand:

@@ -85,7 +85,7 @@ Trade-off: older pulls are not cleaned, so a revision check (assumption 5) has t
 
 ## Data dictionary
 
-The final table is `hourly_demand_weather` (dbt mart, 96,127 rows, one per UTC hour). Ranges are from the real data. All the `est_*` columns and `is_holiday` are derived in the mart from one expression, `est_ts` (UTC minus 5 hours); nothing downstream recomputes them.
+The final table is `hourly_demand_weather` (dbt mart, 96,127 rows, one per UTC hour). Ranges are from the real data. All the `est_*` columns and `is_holiday` are derived in the mart from one expression, `est_ts` (UTC minus 5 hours); nothing downstream recomputes them. The clock is one dbt setting, `calendar_clock` in `dbt_project/dbt_project.yml`: `fixed_est` (default, UTC-5 all year) or `toronto` (local time, shifts with daylight saving). The column names keep the `est_` prefix for both.
 
 | Column | Type | Unit / values | Meaning |
 |---|---|---|---|
