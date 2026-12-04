@@ -11,9 +11,17 @@ The station with the highest R-squared is the zone's station. Written to data/zo
 
 Rule fixed before running: highest R-squared wins. Stability is reported, not used to choose:
 the same ranking on 2015-2018 and on 2019-2022 separately, to show whether the pick depends on the years.
+
+Two assignments are produced, both fixed before running and both from training years only:
+  A  (data-driven): each zone's highest R-squared station.
+  B  (forced spread): the same, except that a zone other than Toronto whose A pick is Toronto City
+     takes its best station more than FAR_FROM_TORONTO_KM from Toronto City. This tests whether the
+     many Toronto City picks in A are real or a quirk of the ranking. Written to
+     data/zone_station_assignment.csv with the zone's share of 2015-2022 demand (the weights).
 Run: python -m wdp.zone_stations     (after `python -m wdp.clean` and `dbt build`)
 """
 import csv
+import math
 
 import polars as pl
 import yaml
@@ -23,7 +31,22 @@ from .modeling import load_mart
 from .zonal import ZONES
 
 KEYS = ["est_dow", "est_hour", "is_holiday"]
+FAR_FROM_TORONTO_KM = 60.0  # B: Toronto Intl, Oshawa and similar sit inside this; set before looking at B
 MIN_HOURS = 20_000  # a station needs at least this many overlapping training hours with a zone to be ranked
+
+
+def km_between(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    a = (math.sin(math.radians(lat2 - lat1) / 2) ** 2
+         + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
+    return 6371.0 * 2 * math.asin(math.sqrt(a))
+
+
+def forced_spread_pick(ranked_ids: list, a_pick: str, zone: str, coords: dict, anchor: str = config.PRIMARY_STATION) -> str:
+    """Assignment B for one zone: keep A, unless the zone is not Toronto and A is the anchor station;
+    then the best-ranked station farther than FAR_FROM_TORONTO_KM from it."""
+    if zone == "toronto" or a_pick != anchor:
+        return a_pick
+    return next(sid for sid in ranked_ids if km_between(*coords[sid], *coords[anchor]) > FAR_FROM_TORONTO_KM)
 
 
 def base_temp_c() -> float:
@@ -94,11 +117,20 @@ def main() -> None:
 
     halves = {"2015-2018": pl.col("hour_start_utc") < pl.datetime(2019, 1, 1, 5, time_zone="UTC"),
               "2019-2022": pl.col("hour_start_utc") >= pl.datetime(2019, 1, 1, 5, time_zone="UTC")}
-    rows = []
+    coords = {k: (float(v["lat"]), float(v["lon"])) for k, v in names.items()}
+    total = float(sum(zonal[z.lower()].sum() for z in ZONES))
+    rows, assign = [], []
     for zone in (z.lower() for z in ZONES):
         z = zonal.select("hour_start_utc", pl.col(zone).alias("y")).drop_nulls().join(cal, on="hour_start_utc")
         full = rank_stations(z, weather, base_c)
         pick = {name: rank_stations(z.filter(f), weather.filter(f), base_c)["station_id"][0] for name, f in halves.items()}
+        a_pick = full["station_id"][0]
+        b_pick = forced_spread_pick(full["station_id"].to_list(), a_pick, zone, coords)
+        r2 = dict(zip(full["station_id"], full["r2"]))
+        assign.append({"zone": zone, "share": round(float(zonal[zone].sum()) / total, 4),
+                       "a_station": a_pick, "a_name": names[a_pick]["name"], "a_r2": round(r2[a_pick], 4),
+                       "b_station": b_pick, "b_name": names[b_pick]["name"], "b_r2": round(r2[b_pick], 4),
+                       "b_km_from_toronto_city": round(km_between(*coords[b_pick], *coords[config.PRIMARY_STATION]))})
         for rank, r in enumerate(full.head(5).iter_rows(named=True), 1):
             s = names[r["station_id"]]
             rows.append({"zone": zone, "rank": rank, "climate_id": r["station_id"], "name": s["name"],
@@ -108,8 +140,12 @@ def main() -> None:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-    print(pl.DataFrame(rows))
-    print("wrote data/zone_station_ranking.csv")
+    with open(config.DATA / "zone_station_assignment.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(assign[0]))
+        w.writeheader()
+        w.writerows(assign)
+    print(pl.DataFrame(assign))
+    print("wrote data/zone_station_ranking.csv and data/zone_station_assignment.csv")
 
 
 if __name__ == "__main__":

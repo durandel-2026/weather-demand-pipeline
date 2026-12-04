@@ -34,3 +34,12 @@ def test_station_with_too_few_overlapping_hours_is_not_ranked():
                          "est_dow": [0] * 500, "est_hour": [0] * 500, "is_holiday": [False] * 500})
     temps = pl.DataFrame({"hour_start_utc": hrs[:50], "station_id": "A", "temp_c": [5.0] * 50})
     assert rank_stations(zone, temps, 18.0, min_hours=100).height == 0
+
+
+def test_forced_spread_replaces_only_the_anchor_pick_in_non_toronto_zones():
+    from wdp.zone_stations import forced_spread_pick
+    coords = {"T": (43.67, -79.40), "NEAR": (43.70, -79.60), "FAR": (45.0, -75.7)}
+    ranked = ["T", "NEAR", "FAR"]
+    assert forced_spread_pick(ranked, "T", "southwest", coords, anchor="T") == "FAR"   # NEAR is within 60 km
+    assert forced_spread_pick(ranked, "T", "toronto", coords, anchor="T") == "T"       # Toronto keeps its own
+    assert forced_spread_pick(["FAR", "T"], "FAR", "ottawa", coords, anchor="T") == "FAR"  # not an anchor pick

@@ -240,6 +240,27 @@ Toronto alone may not represent a province. This section records how a wider set
 | Niagara | 3.1% | Toronto City | 0.628 | Toronto Intl A (0.595) | yes |
 | Bruce | 0.5% | Goderich | 0.089 | Port Weller (0.089) | **no** (Ottawa CDA / Port Weller) |
 
+**Two assignments, both prepared before any modelling.** To test whether the many Toronto City picks are real or a quirk of the ranking, a second assignment was fixed before looking at it:
+- **A (data-driven):** the table above.
+- **B (forced spread):** the same, except that a zone other than Toronto whose A pick is Toronto City takes its best-ranked station more than 60 km from Toronto City (`FAR_FROM_TORONTO_KM`). The 60 km was set to exclude Toronto Intl A and Oshawa-type neighbours. No other tuning.
+
+Weights for both are each zone's share of the summed 10-zone demand over the clean training hours (this is 0.3695 for Toronto, a hair different from the 36.9% above, which was averaged per hour). Written to `data/zone_station_assignment.csv` (not committed; rerun `python -m wdp.zone_stations`).
+
+| Zone | Weight | A station (R-squared) | B station (R-squared) | B km from Toronto City |
+|---|---|---|---|---|
+| Toronto | 0.3695 | Toronto City (0.754) | same | 0 |
+| Southwest | 0.2000 | Toronto City (0.672) | Welland-Pelham (0.583) | 78 |
+| West | 0.1013 | Toronto City (0.480) | Chatham Kent (0.457) | 265 |
+| Northeast | 0.0777 | Sudbury A (0.712) | same | 345 |
+| Ottawa | 0.0613 | Ottawa CDA RCS (0.540) | same | 349 |
+| Essa | 0.0610 | Toronto City (0.639) | Kingston A (0.588) | 234 |
+| East | 0.0608 | Kingston A (0.353) | same | 234 |
+| Northwest | 0.0320 | Dryden Regional (0.623) | same | 1,222 |
+| Niagara | 0.0310 | Toronto City (0.628) | Welland-Pelham (0.576) | 78 |
+| Bruce | 0.0054 | Goderich (0.089) | same | 187 |
+
+B is a stress test, not a claim of what is right. Its picks lose 0.02 to 0.09 R-squared in the four zones it changes (Southwest 0.672 to 0.583, West 0.480 to 0.457, Essa 0.639 to 0.588, Niagara 0.628 to 0.576), and some are geographically odd: Kingston for Essa (about 234 km from Toronto, and Essa is not near Kingston as far as I know, but the zone's location is not verified) and a Niagara-area station for Southwest. The 60 km cut is a blunt tool and I did not tune it.
+
 What to make of it, stated plainly:
 - **The data picked Toronto City for 5 of 10 zones** (Toronto, Southwest, West, Essa, Niagara), which together carry 76.2% of demand. So the "10 stations" are really 6 distinct ones: Toronto City, Sudbury A, Ottawa CDA RCS, Kingston A, Dryden Regional, Goderich. The picks outside the Toronto area match geography (Sudbury for Northeast, Ottawa for Ottawa, Kingston for East, Dryden in the Northwest). I did not force a different station for the southern zones. One possible reading is that Toronto City is simply a good proxy for weather over southern Ontario, which is plausible but not tested here.
 - **Margins are small.** Within each zone the top two differ by 0.0001 to 0.033 R-squared. Northwest is a coin flip between two stations about 100 km apart (0.6230 vs 0.6229), and the two halves of the training years disagree.
