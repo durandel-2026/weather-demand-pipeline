@@ -36,6 +36,7 @@ analysis:
 	$(PY) -m wdp.level_shift
 	$(PY) -m wdp.raw_vs_clean
 	$(PY) -m wdp.station_compare
+	$(PY) -m wdp.rolling_origin
 
 test:
 	$(PY) -m pytest -q
