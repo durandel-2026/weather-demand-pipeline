@@ -1,15 +1,32 @@
 # Does weather explain Ontario electricity demand?
 
-A validated data pipeline that joins Environment and Climate Change Canada (ECCC) weather from one Toronto station with IESO's province-wide Ontario hourly demand, quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
+A validated data pipeline that joins Environment and Climate Change Canada (ECCC) hourly weather with IESO's province-wide Ontario hourly demand (2015-2025), quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
 
-> Status: ingest, clean, profile, dbt (35 of 35 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
+> Status: ingest, clean, profile, dbt (35 of 35 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned, multi-station) has run; see Results. See "Assumptions to verify".
+
+## Result in brief
+
+Fitted on 2015-2022 and scored on 2023-2025 (26,274 hours the models never saw). Details, tables and caveats are in Results and Limitations below.
+
+| | R-squared (test years) | RMSE |
+|---|---|---|
+| Calendar only (weekday x hour x holiday) | 0.379 | 1,836 MW |
+| + month | 0.593 | 1,487 MW |
+| + month + Toronto temperature | 0.771 | 1,116 MW |
+| + week of year + Toronto temperature | 0.776 | 1,102 MW |
+
+- **Weather explains a lot beyond calendar and season.** Adding Toronto's temperature to a model that already has month lifts R-squared by +0.178 (+0.164 against week of year). This is explanatory power, not a causal claim.
+- **Cleaning the weather changed nothing measurable.** Only 10 of 96,138 weather rows were rejected (all with no temperature); treating them as 0 C instead moves R-squared by less than 0.001.
+- **Toronto alone is nearly enough.** A demand-weighted temperature over the stations picked for each of the 10 IESO zones lowers RMSE by about 10 MW (under 1%) against Toronto alone.
+- **Main limit:** demand has run above the model since 2022 (+414 MW on average in 2023, +1,150 in 2025). It is documented, not fitted away, and it accounts for 26-70% of the best model's remaining squared error.
+- **Data work:** 40 candidate stations downloaded and quality-checked (35 pass), the 10 IESO zonal demand series cleaned, every rejected row kept in quarantine with a reason.
 
 ## The question
 
 How much of Ontario's hourly electricity demand can Toronto weather explain, beyond what hour-of-day, weekday and holidays already explain?
 Secondary: how much does cleaning the raw weather data change that answer?
 
-Note the deliberate mismatch: demand is for the whole province, while the weather comes from a single Toronto station (Toronto City). So this measures how well one city's temperature tracks province-wide demand.
+Note the deliberate mismatch: demand is for the whole province, while the main results use the weather from a single Toronto station (Toronto City). So they measure how well one city's temperature tracks province-wide demand. A multi-station version is tested separately (see Results).
 
 Throughout this project, "demand" means IESO **Ontario Demand** (`ontario_demand_mw`): electricity supplied through the market to customers inside Ontario. IESO's **Market Demand** (`market_demand_mw`) is Ontario Demand plus exports; it is kept in the table but not used in any model.
 
@@ -69,7 +86,7 @@ Status after the first real pull (2026-12-02: ECCC 2015-2025, IESO yearly files 
 3. **Confirmed.** Yearly files are `PUB_Demand_{year}.csv`, 2002 to the current year, per the directory listing. `PUB_Demand.csv` is byte-identical to the current year's file. The listing also has versioned copies (`PUB_Demand_{year}_v{n}.csv`, e.g. `_v396`), which suggests IESO republishes files. See 5.
 4. **Open, with a lead.** ECCC flag meanings are still undocumented on the pages I checked. In 2015-2025 `TEMP_FLAG` is null in 96,129 rows and `"M"` in 9, and all 9 `"M"` rows have no `TEMP`, so "M" probably means missing. Those rows already go to quarantine as `MISSING_VALUE`, so `BAD_FLAGS` stays empty.
 5. **Open.** Whether either source ever restates past values. Test by comparing two pulls made on different days (raw files keep `received_at`), or by comparing IESO's versioned yearly files.
-6. **Open.** Whether Toronto City still reports hourly: it does through 2025 (about 8,700-8,780 rows a year, 304 of 96,432 hours missing). Adding a second Toronto station is still worth doing.
+6. **Open.** Whether Toronto City still reports hourly: it does through 2025 (about 8,700-8,780 rows a year, 304 of 96,432 hours missing). A zone-weighted multi-station temperature has since been tested (see Results).
 7. **Open.** In 33 of 104,472 hours Market Demand is lower than Ontario Demand (by up to 158 MW), which IESO's definition (Market Demand = Ontario Demand plus exports) does not allow. Not investigated; no model uses Market Demand.
 
 Known data gap: IESO has no row for 2025-05-01 hour-ending 1.
@@ -125,7 +142,7 @@ Before the duplicate-file rule (see Decisions), the demand quarantine showed 16,
 
 ## Results
 
-Demand in every row below is province-wide Ontario Demand. The weather is Toronto only.
+Demand in every row below is province-wide Ontario Demand. The weather is Toronto only, until the multi-station comparison near the end of this section.
 
 How the test is set up: the model learns from 2015-2022 and is scored on 2023-2025, which it has never seen (time-based split, `src/wdp/config.py: TEST_START_UTC`). Scores are RMSE and MAE in MW and R-squared on the test years. R-squared is the share of the hour-to-hour variation in test-year demand that the model accounts for. It describes how well the model fits, not what causes demand.
 
