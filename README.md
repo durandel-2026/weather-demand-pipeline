@@ -8,6 +8,17 @@ A validated data pipeline that joins Environment and Climate Change Canada (ECCC
 
 Fitted on 2015-2022 and scored on 2023-2025 (26,274 hours the models never saw). Details, tables and caveats are in Results and Limitations below.
 
+**Terms used below.**
+- **MW** (megawatt): the unit of demand. Ontario averages about 16,000 MW.
+- **RMSE**: the typical size of a model's error, in MW. Smaller is better.
+- **R-squared**: the share of hour-to-hour variation in demand that a model accounts for (0 is no better than the average, 1 is perfect).
+- **Cut, test years**: models are fitted on 2015-2022 and scored on 2023-2025, years they never saw. The cut is the date that splits them.
+- **Calendar baseline**: the average demand for each weekday, hour and holiday combination in the training years.
+- **Level shift**: since 2022 demand has sat above what the 2015-2022 fit expects, for reasons these data do not show.
+- **Quarantine**: rows that fail a check are kept in a separate file with the reason, never silently dropped.
+- **Mart**: the final hourly table that joins demand and weather.
+- **Fixed EST**: the clock IESO uses for its hours, UTC-5 all year with no daylight saving.
+
 | | R-squared (test years) | RMSE |
 |---|---|---|
 | Calendar only (weekday x hour x holiday) | 0.379 | 1,836 MW |
@@ -37,6 +48,21 @@ This measures explanatory power. It makes no causal claim and no trading claim.
 
 Weather is closely associated with demand (heating and cooling load), and demand drives planning and cost. But weather data is messy (stations move, values go missing, flags change), and if the cleaning is wrong the conclusion about "how much weather matters" is wrong too. This project puts a number on that.
 
+## Quick start
+
+Python 3.11 or newer (developed and tested on 3.12, Windows).
+
+```bash
+git clone <this repository> && cd weather-demand-pipeline
+python -m venv .venv && source .venv/bin/activate     # on Windows: .venv\Scripts\activate
+pip install -r requirements.lock && pip install --no-deps -e .
+python -m pytest -q                                    # unit tests, no data needed
+python -m wdp.run_all --list                           # the steps, in order
+python -m wdp.run_all                                  # everything: downloads, cleaning, dbt, analysis
+```
+
+The raw data is not in the repository. A full run downloads about 4 GB from ECCC and IESO (about 13 minutes), then takes a few minutes more. `--skip-network` reuses files already in `data/raw/`. Licence terms for the ECCC and IESO data were not checked here. Details, what was checked and how, and where the data lives are in "Reproducibility, checks and data" at the end.
+
 ## Pipeline
 
 ```
@@ -64,62 +90,6 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 | 15. Same, with the level shift removed (diagnostic) | `python -m wdp.rolling_no_shift` | `src/wdp/rolling_no_shift.py` |
 | 16. 95% intervals on the yearly weather gains | `python -m wdp.rolling_intervals` | `src/wdp/rolling_intervals.py` |
 | 17. Retraining on a later window (exploratory) | `python -m wdp.retrain_window` | `src/wdp/retrain_window.py` |
-
-## Run it
-
-```bash
-python -m venv .venv && source .venv/bin/activate
-make setup      # installs polars, duckdb, dbt-duckdb, pytest
-make test       # unit tests first
-                # (GitHub Actions runs the same unit tests on every push, plus a dbt build on synthetic data: .github/workflows/tests.yml)
-make all
-```
-
-**Dependencies.** `pyproject.toml` declares each direct dependency with a range (the major versions this project was run with; PyYAML is now declared, it was only arriving through dbt). `requirements.lock` lists the exact versions of everything installed when the results in this README were produced (`pip install -r requirements.lock`, then `pip install --no-deps -e .`). Checked on 2026-12-04 in a fresh virtual environment on Windows: the lock installs, `pip check` reports no broken requirements, dbt imports, and the unit tests passed (86 then; the suite has 107 now). Not checked: other operating systems, or the full pipeline from the fresh environment (only the unit tests were run). GitHub Actions still installs from `pyproject.toml` (newest versions inside the ranges), so it also tells us if a new release breaks the tests.
-
-The steps are defined once, in `src/wdp/run_all.py`, and run in order with plain Python, so `make` is optional: `python -m wdp.run_all` (everything), `--list` (the steps), `--skip-network` (everything except the downloads), `--from clean-data`, `--only analysis,crosscheck`, `--dry-run`. It stops at the first failing step. The Makefile targets just call it. The order is: `ingest-eccc` and `ingest-ieso` (all 40 ECCC stations about 4 GB, Ontario-wide demand, the 10 zonal files), `station-coverage`, `check-stations` (fails if `config.ECCC_STATIONS` differs from the coverage output), `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zone-a`, `dbt-zone-b`, `crosscheck`, the eleven analysis modules, then `manifest`. The last step writes `data/run_manifest.json`: the git commit (and any uncommitted files), package versions, the size and SHA-256 of every raw file the cleaning step read (newest pull of each), rows per stage (clean, quarantine, and hours in each dbt mart), and the hash of the seed and of `model_results.json`. It lets a result be traced to the exact inputs; it is not a lock, and nothing yet compares one manifest with another.
-
-**Rebuilt from a fresh clone (2026-12-04).** The repository was cloned from GitHub into an empty folder (commit `332a48f`), a new virtual environment was built from `requirements.lock` (`pip check` clean, 97 unit tests pass), the existing raw files were linked in read-only, `station-coverage` was run (its output is byte-identical to the original), and `python -m wdp.run_all --skip-network` was run: all 21 steps exited 0 in about 3 minutes, including `check-seed` (the regenerated dbt seed equals the committed one) and all dbt checks (40 of 40 on each of three targets). The new `model_results.json` matches the original on all 1,064 values compared, to within 3.4e-13. The input file hashes, row counts at every stage, seed hash and package versions in `run_manifest.json` are identical. The check also found that `wdp.clock_compare` was not a runner step, so a full run never regenerated the clock table; it is now step `clock-compare` and was run in the clone (same numbers). Not covered: another operating system (Windows only), the three download steps in the clone beyond `station-coverage` (they were run for real in the original folder on 2026-12-04, see above), and a run with the raw data re-downloaded rather than linked. The unit tests cover the step order, selection and stop-on-failure. The three download steps were run for real the same day in the original folder (`ingest-eccc` 802 s, `ingest-ieso` 17 s, `station-coverage` 11 s, all exit 0). They added a second pull of every file without touching the first (raw files went from 465 to 929), and the pipeline re-run on the new pulls gave the same results to within 1e-9, with cleaning using the newest pull only. The runner now has 26 steps (23 without the downloads). The 40 stations in `config.ECCC_STATIONS` match the station-coverage output exactly. The list is still a hand-kept copy, but the `check-stations` step compares it with the coverage output on every run and stops with the differences if they disagree (it never edits either one; checked by passing it a list with one station removed and one invented). `make` is not installed on the Windows machine this was developed on, so the Makefile itself has never been executed; it only forwards to the runner.
-
-## How to verify it
-
-Every check below was run on 2026-12-04. The first four run anywhere; the rest need the raw files in `data/raw/` (about 4 GB for the newest pulls, see "Where the data lives").
-
-| What it checks | How to run it | Passing looks like |
-|---|---|---|
-| The code's own logic (cleaning rules, time conversion, models, bootstrap, runner order) | `python -m pytest -q` | All pass (107 on 2026-12-04). GitHub Actions runs this on every push. |
-| The dbt SQL and its tests on well-formed data | `python -m wdp.ci_fixture`, then in `dbt_project/`: `dbt build --profiles-dir . --target ci --select +hourly_demand_weather --indirect-selection cautious --vars "{clean_dir: ../data/ci_fixture, weather_file: ../data/ci_fixture/weather.parquet}"` | 32 checks pass. This is the second CI job. The data is synthetic, so it checks the SQL, not any number in this README. |
-| The environment | `pip install -r requirements.lock`, then `pip install --no-deps -e .`, then `pip check` | "No broken requirements found". |
-| The whole pipeline, from a clean checkout | clone the repo, build the environment above, put the raw files in `data/raw/`, then `python -m wdp.run_all --skip-network` (run `python -m wdp.run_all --only station-coverage` first, which is a short download) | Every step exits 0 (21 steps in about 3 minutes when this was run on 2026-12-04; the runner has since gained `check-readme`). |
-| The results are the same as the ones in this README | compare `data/model_results.json` from two runs | Every value within about 1e-9. The 2026-12-04 fresh-clone run matched on 1,064 values (largest difference 3.4e-13). |
-| The inputs are the same | compare `data/run_manifest.json` from two runs | The SHA-256 of every raw file, the row counts at each stage, and the package versions are identical. |
-| The station choices have not drifted | runs inside the pipeline: `check-seed` (the dbt seed regenerated from the data equals the committed one) and `check-stations` (`config.ECCC_STATIONS` equals the coverage output) | Both exit 0. If the data changes enough to change a pick, they stop the run so the change is reviewed. |
-| No row is lost in cleaning | runs inside `clean-data` | Rows in = clean + quarantined, or the step raises an error. |
-| The README's figures are current | `python -m wdp.check_readme` (the last runner step; needs `model_results.json` and `run_manifest.json`) | "README.md contains all 78 figures checked against the latest results". Otherwise it lists each figure that differs. It never edits the README. |
-
-**Not automated.**
-- **Part of the README numbers.** `check-readme` covers the 78 figures that come from `model_results.json` and the run manifest: the results tables, slopes, raw-vs-clean, clock, error tables, level-shift, station comparison, rolling checks, retraining and the main row counts. It does not cover the station and zone tables, zone shares, the data dictionary ranges, the assumptions about the raw files, or any prose. Those (about 60 more values) were checked by hand on 2026-12-04 with scripts that were not kept, and should be checked again after a new pull of the data. That hand check found one non-reproducible table (since fixed) and several stale counts.
-- **Revisions in the source data.** The comparison of two pulls (assumption 5) was done once, by hand. Nothing repeats it, and nothing compares one manifest with another automatically.
-- **Other systems.** Everything has been run on one Windows machine. The CI jobs run on Linux, but they cover only the unit tests and the dbt build on synthetic data.
-
-## Where the data lives
-
-Everything under `data/` is git-ignored (so are the `.duckdb` files). The repository holds code, the dbt seed and this README only. Sizes as of 2026-12-04:
-
-| Path | Size | What it is | Can it be rebuilt? |
-|---|---|---|---|
-| `data/raw/eccc/` | 8.0 GB (880 files, 40 stations) | ECCC JSON, one file per station and year, one folder per station | **Only partly.** A re-download gives ECCC's data as of that day. If ECCC changes a past value, the old value survives only in the saved pull. No revision seen so far (assumption 5). |
-| `data/raw/ieso/`, `data/raw/ieso_zonal/` | 6 MB and 14 MB | IESO yearly demand and zonal CSVs | Same: re-downloadable, but only as IESO publishes them now. IESO revised its newest hour once (assumption 5). |
-| `data/clean/`, `data/quarantine/` | 30 MB and 40 KB | typed Parquet, with `reject_reason` in quarantine | Yes: `python -m wdp.run_all --only clean-data` from the raw files. |
-| `data/warehouse*.duckdb` | about 13 MB each, four files | dbt output (Toronto, zone A, zone B, raw-weather path) | Yes: the `dbt`, `dbt-zone-a`, `dbt-zone-b` and `raw-vs-clean` steps. |
-| `data/model_results.json`, `run_manifest.json`, CSVs, `profile_report.md` | under 100 KB each | results and the record of what produced them | Yes, from the steps above. |
-
-- **Why raw is twice the size it needs to be.** Every download is kept with its `received_at` in the file name and is never overwritten. After the second full pull on 2026-12-04, each ECCC file exists twice. Cleaning reads only the newest pull of each (440 ECCC files, 4.3 GB, plus 12 IESO and 11 zonal files), and the run manifest records the size and SHA-256 of exactly those. The older pulls are 3.7 GB of extra copies that exist for revision checks.
-- **Every full download adds about 4 GB.** `ingest-eccc` takes about 13 minutes. Re-running it only when a revision check is wanted keeps the folder from growing without bound. Nothing deletes old pulls, by design; removing them is a manual decision.
-- **Backup.** The raw folder is the one thing that is not reproducible, and it is not backed up by git. It lives on one laptop. If the raw files are lost, the code can re-download current data, but the project would lose the exact inputs behind the published numbers, and only the manifest's hashes would show they had changed.
-- **Dropped on purpose.** The per-row demand and weather data is not committed because of its size and because it is public data that can be re-fetched. The project's own outputs worth keeping (`zone_station_weights.csv`) are small and are committed.
-
-**dbt in CI (2026-12-04).** The second GitHub Actions job (`dbt-fixture`) runs `python -m wdp.ci_fixture` and then `dbt build` for the Toronto mart on that output, target `ci`. The fixture is **synthetic**: a formula (no randomness) for temperature and demand at the Toronto station for every hour of 2015-2025, labelled `SYNTHETIC` in its columns and written to `data/ci_fixture/`, never to `data/clean`. It exists so the SQL and its 32 checks (calendar anchors, holidays, joins, ranges, uniqueness) run on every push without the real data. It says nothing about the real data or any number in this README. The zone-weighted models are not built in CI (they need the other stations picked for the zones: 6 distinct stations in assignment A and 8 in B, while the fixture holds Toronto City only). Checked locally with the same commands: all 32 checks pass, the mart has all 96,432 hours, and a copy of the fixture with one demand value set to 99,999 MW fails the build (`assert_demand_in_range`). Not checked: the job on GitHub itself, which needs a push.
 
 ## Sources
 
@@ -471,3 +441,65 @@ What is left undone, in the order I would take it. Everything else in this proje
 - **The level shift.** It is kept as a stated limitation, not corrected (see Limitations). Its validation used in-sample offsets in the validation years, which may favour not re-levelling; that was not tested.
 - **Generating `config.ECCC_STATIONS`** from the coverage output. A check now fails the run if they disagree, but the list is still a hand-kept copy because its folder names are chosen by hand.
 - **Point-in-time snapshots.** Not needed so far: the only revision seen is the newest IESO hour (assumption 5), which no model uses.
+
+## Reproducibility, checks and data
+
+The detail behind the quick start: how the runner works, how the results were checked, where the data lives, and what the CI covers. It is a record of what was run and when; the findings are above.
+
+### Run it
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+make setup      # installs polars, duckdb, dbt-duckdb, pytest
+make test       # unit tests first
+                # (GitHub Actions runs the same unit tests on every push, plus a dbt build on synthetic data: .github/workflows/tests.yml)
+make all
+```
+
+**Dependencies.** `pyproject.toml` declares each direct dependency with a range (the major versions this project was run with; PyYAML is now declared, it was only arriving through dbt). `requirements.lock` lists the exact versions of everything installed when the results in this README were produced (`pip install -r requirements.lock`, then `pip install --no-deps -e .`). Checked on 2026-12-04 in a fresh virtual environment on Windows: the lock installs, `pip check` reports no broken requirements, dbt imports, and the unit tests passed (86 then; the suite has 107 now). Not checked: other operating systems, or the full pipeline from the fresh environment (only the unit tests were run). GitHub Actions still installs from `pyproject.toml` (newest versions inside the ranges), so it also tells us if a new release breaks the tests.
+
+The steps are defined once, in `src/wdp/run_all.py`, and run in order with plain Python, so `make` is optional: `python -m wdp.run_all` (everything), `--list` (the steps), `--skip-network` (everything except the downloads), `--from clean-data`, `--only analysis,crosscheck`, `--dry-run`. It stops at the first failing step. The Makefile targets just call it. The order is: `ingest-eccc` and `ingest-ieso` (all 40 ECCC stations about 4 GB, Ontario-wide demand, the 10 zonal files), `station-coverage`, `check-stations` (fails if `config.ECCC_STATIONS` differs from the coverage output), `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zone-a`, `dbt-zone-b`, `crosscheck`, the eleven analysis modules, then `manifest`. The last step writes `data/run_manifest.json`: the git commit (and any uncommitted files), package versions, the size and SHA-256 of every raw file the cleaning step read (newest pull of each), rows per stage (clean, quarantine, and hours in each dbt mart), and the hash of the seed and of `model_results.json`. It lets a result be traced to the exact inputs; it is not a lock, and nothing yet compares one manifest with another.
+
+**Rebuilt from a fresh clone (2026-12-04).** The repository was cloned from GitHub into an empty folder (commit `332a48f`), a new virtual environment was built from `requirements.lock` (`pip check` clean, 97 unit tests pass), the existing raw files were linked in read-only, `station-coverage` was run (its output is byte-identical to the original), and `python -m wdp.run_all --skip-network` was run: all 21 steps exited 0 in about 3 minutes, including `check-seed` (the regenerated dbt seed equals the committed one) and all dbt checks (40 of 40 on each of three targets). The new `model_results.json` matches the original on all 1,064 values compared, to within 3.4e-13. The input file hashes, row counts at every stage, seed hash and package versions in `run_manifest.json` are identical. The check also found that `wdp.clock_compare` was not a runner step, so a full run never regenerated the clock table; it is now step `clock-compare` and was run in the clone (same numbers). Not covered: another operating system (Windows only), the three download steps in the clone beyond `station-coverage` (they were run for real in the original folder on 2026-12-04, see above), and a run with the raw data re-downloaded rather than linked. The unit tests cover the step order, selection and stop-on-failure. The three download steps were run for real the same day in the original folder (`ingest-eccc` 802 s, `ingest-ieso` 17 s, `station-coverage` 11 s, all exit 0). They added a second pull of every file without touching the first (raw files went from 465 to 929), and the pipeline re-run on the new pulls gave the same results to within 1e-9, with cleaning using the newest pull only. The runner now has 26 steps (23 without the downloads). The 40 stations in `config.ECCC_STATIONS` match the station-coverage output exactly. The list is still a hand-kept copy, but the `check-stations` step compares it with the coverage output on every run and stops with the differences if they disagree (it never edits either one; checked by passing it a list with one station removed and one invented). `make` is not installed on the Windows machine this was developed on, so the Makefile itself has never been executed; it only forwards to the runner.
+
+
+### How to verify it
+
+Every check below was run on 2026-12-04. The first three run anywhere; the rest need the raw files in `data/raw/` (about 4 GB for the newest pulls, see "Where the data lives").
+
+| What it checks | How to run it | Passing looks like |
+|---|---|---|
+| The code's own logic (cleaning rules, time conversion, models, bootstrap, runner order) | `python -m pytest -q` | All pass (107 on 2026-12-04). GitHub Actions runs this on every push. |
+| The dbt SQL and its tests on well-formed data | `python -m wdp.ci_fixture`, then in `dbt_project/`: `dbt build --profiles-dir . --target ci --select +hourly_demand_weather --indirect-selection cautious --vars "{clean_dir: ../data/ci_fixture, weather_file: ../data/ci_fixture/weather.parquet}"` | 32 checks pass. This is the second CI job. The data is synthetic, so it checks the SQL, not any number in this README. |
+| The environment | `pip install -r requirements.lock`, then `pip install --no-deps -e .`, then `pip check` | "No broken requirements found". |
+| The whole pipeline, from a clean checkout | clone the repo, build the environment above, put the raw files in `data/raw/`, then `python -m wdp.run_all --skip-network` (run `python -m wdp.run_all --only station-coverage` first, which is a short download) | Every step exits 0 (21 steps in about 3 minutes when this was run on 2026-12-04; the runner has since gained `check-readme`). |
+| The results are the same as the ones in this README | compare `data/model_results.json` from two runs | Every value within about 1e-9. The 2026-12-04 fresh-clone run matched on 1,064 values (largest difference 3.4e-13). |
+| The inputs are the same | compare `data/run_manifest.json` from two runs | The SHA-256 of every raw file, the row counts at each stage, and the package versions are identical. |
+| The station choices have not drifted | runs inside the pipeline: `check-seed` (the dbt seed regenerated from the data equals the committed one) and `check-stations` (`config.ECCC_STATIONS` equals the coverage output) | Both exit 0. If the data changes enough to change a pick, they stop the run so the change is reviewed. |
+| No row is lost in cleaning | runs inside `clean-data` | Rows in = clean + quarantined, or the step raises an error. |
+| The README's figures are current | `python -m wdp.check_readme` (the last runner step; needs `model_results.json` and `run_manifest.json`) | "README.md contains all 78 figures checked against the latest results". Otherwise it lists each figure that differs. It never edits the README. |
+
+**Not automated.**
+- **Part of the README numbers.** `check-readme` covers the 78 figures that come from `model_results.json` and the run manifest: the results tables, slopes, raw-vs-clean, clock, error tables, level-shift, station comparison, rolling checks, retraining and the main row counts. It does not cover the station and zone tables, zone shares, the data dictionary ranges, the assumptions about the raw files, or any prose. Those (about 60 more values) were checked by hand on 2026-12-04 with scripts that were not kept, and should be checked again after a new pull of the data. That hand check found one non-reproducible table (since fixed) and several stale counts.
+- **Revisions in the source data.** The comparison of two pulls (assumption 5) was done once, by hand. Nothing repeats it, and nothing compares one manifest with another automatically.
+- **Other systems.** Everything has been run on one Windows machine. The CI jobs run on Linux, but they cover only the unit tests and the dbt build on synthetic data.
+
+
+### Where the data lives
+
+Everything under `data/` is git-ignored (so are the `.duckdb` files). The repository holds code, the dbt seed and this README only. Sizes as of 2026-12-04:
+
+| Path | Size | What it is | Can it be rebuilt? |
+|---|---|---|---|
+| `data/raw/eccc/` | 8.0 GB (880 files, 40 stations) | ECCC JSON, one file per station and year, one folder per station | **Only partly.** A re-download gives ECCC's data as of that day. If ECCC changes a past value, the old value survives only in the saved pull. No revision seen so far (assumption 5). |
+| `data/raw/ieso/`, `data/raw/ieso_zonal/` | 6 MB and 14 MB | IESO yearly demand and zonal CSVs | Same: re-downloadable, but only as IESO publishes them now. IESO revised its newest hour once (assumption 5). |
+| `data/clean/`, `data/quarantine/` | 30 MB and 40 KB | typed Parquet, with `reject_reason` in quarantine | Yes: `python -m wdp.run_all --only clean-data` from the raw files. |
+| `data/warehouse*.duckdb` | about 13 MB each, four files | dbt output (Toronto, zone A, zone B, raw-weather path) | Yes: the `dbt`, `dbt-zone-a`, `dbt-zone-b` and `raw-vs-clean` steps. |
+| `data/model_results.json`, `run_manifest.json`, CSVs, `profile_report.md` | under 100 KB each | results and the record of what produced them | Yes, from the steps above. |
+
+- **Why raw is twice the size it needs to be.** Every download is kept with its `received_at` in the file name and is never overwritten. After the second full pull on 2026-12-04, each ECCC file exists twice. Cleaning reads only the newest pull of each (440 ECCC files, 4.3 GB, plus 12 IESO and 11 zonal files), and the run manifest records the size and SHA-256 of exactly those. The older pulls are 3.7 GB of extra copies that exist for revision checks.
+- **Every full download adds about 4 GB.** `ingest-eccc` takes about 13 minutes. Re-running it only when a revision check is wanted keeps the folder from growing without bound. Nothing deletes old pulls, by design; removing them is a manual decision.
+- **Backup.** The raw folder is the one thing that is not reproducible, and it is not backed up by git. It lives on one laptop. If the raw files are lost, the code can re-download current data, but the project would lose the exact inputs behind the published numbers, and only the manifest's hashes would show they had changed.
+- **Dropped on purpose.** The per-row demand and weather data is not committed because of its size and because it is public data that can be re-fetched. The project's own outputs worth keeping (`zone_station_weights.csv`) are small and are committed.
+
+**dbt in CI (2026-12-04).** The second GitHub Actions job (`dbt-fixture`) runs `python -m wdp.ci_fixture` and then `dbt build` for the Toronto mart on that output, target `ci`. The fixture is **synthetic**: a formula (no randomness) for temperature and demand at the Toronto station for every hour of 2015-2025, labelled `SYNTHETIC` in its columns and written to `data/ci_fixture/`, never to `data/clean`. It exists so the SQL and its 32 checks (calendar anchors, holidays, joins, ranges, uniqueness) run on every push without the real data. It says nothing about the real data or any number in this README. The zone-weighted models are not built in CI (they need the other stations picked for the zones: 6 distinct stations in assignment A and 8 in B, while the fixture holds Toronto City only). Checked locally with the same commands: all 32 checks pass, the mart has all 96,432 hours, and a copy of the fixture with one demand value set to 99,999 MW fails the build (`assert_demand_in_range`). Not checked: the job on GitHub itself, which needs a push.
