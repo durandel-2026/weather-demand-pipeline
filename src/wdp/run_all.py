@@ -60,6 +60,7 @@ STEPS = (
     Step("crosscheck", (PY, "-m", "wdp.crosscheck"), "Polars vs SQL daily means"),
     Step("baseline", (PY, "-m", "wdp.baseline"), "calendar baseline", "analysis"),
     Step("compare", (PY, "-m", "wdp.compare"), "baseline, + month, + weather, + week", "analysis"),
+    Step("clock-compare", (PY, "-m", "wdp.clock_compare"), "fixed EST vs Toronto local calendar (rebuilds the default clock after)", "analysis"),
     Step("errors", (PY, "-m", "wdp.errors"), "errors by year, season, time of day", "analysis"),
     Step("level-shift", (PY, "-m", "wdp.level_shift"), "does re-levelling help?", "analysis"),
     Step("raw-vs-clean", (PY, "-m", "wdp.raw_vs_clean"), "what does cleaning change?", "analysis"),
