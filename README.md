@@ -456,6 +456,10 @@ What is left undone, in the order I would take it. Everything else in this proje
 - **Generating `config.ECCC_STATIONS`** from the coverage output. A check now fails the run if they disagree, but the list is still a hand-kept copy because its folder names are chosen by hand.
 - **Point-in-time snapshots.** Not needed so far: the only revision seen is the newest IESO hour (assumption 5), which no model uses.
 
+## Licence
+
+The code, tests and documentation in this repository are released under the MIT licence (see `LICENSE`): you may use, copy, modify and share them, keeping the copyright notice. The licence covers this repository only. It does not cover the ECCC or IESO data the pipeline downloads, which is not in the repository and is subject to those organisations' own terms; those terms were not checked here, so check them before redistributing any of the data.
+
 ## Reproducibility, checks and data
 
 The detail behind the quick start: how the runner works, how the results were checked, where the data lives, and what the CI covers. It is a record of what was run and when; the findings are above.
