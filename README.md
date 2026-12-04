@@ -18,6 +18,7 @@ Fitted on 2015-2022 and scored on 2023-2025 (26,274 hours the models never saw).
 - **Weather explains a lot beyond calendar and season.** Adding Toronto's temperature to a model that already has month lifts R-squared by +0.178 (+0.164 against week of year). This is explanatory power, not a causal claim.
 - **Cleaning the weather changed nothing measurable.** Only 10 of 96,138 weather rows were rejected (all with no temperature); treating them as 0 C instead moves R-squared by less than 0.001.
 - **Toronto alone is nearly enough.** A demand-weighted temperature over the stations picked for each of the 10 IESO zones lowers RMSE by about 10 MW (under 1%) against Toronto alone.
+- **The gain holds when the cut moves.** With the cut moved to each year from 2018 to 2025, weather beats the week-of-year model in all 8 test years (R-squared +0.13 to +0.23). Its RMSE reduction is smaller in 2023-2025 (25-27%) than before (34-45%), probably because of the level shift (not tested).
 - **Main limit:** demand has run above the model since 2022 (+414 MW on average in 2023, +1,150 in 2025). It is documented, not fitted away, and it accounts for 26-70% of the best model's remaining squared error.
 - **Data work:** 40 candidate stations downloaded and quality-checked (35 pass), the 10 IESO zonal demand series cleaned, every rejected row kept in quarantine with a reason.
 
@@ -58,6 +59,7 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 | 11. Does re-levelling for the level shift help? | `python -m wdp.level_shift` | `src/wdp/level_shift.py` |
 | 12. Choose a station per IESO zone (training years only) | `python -m wdp.zone_stations` | `src/wdp/zone_stations.py` |
 | 13. Toronto-only vs weighted multi-station temperature | `python -m wdp.station_compare` | `src/wdp/station_compare.py`, `dbt_project/models/marts/zone_weighted_temp.sql` |
+| 14. Does the weather gain hold when the cut moves? | `python -m wdp.rolling_origin` | `src/wdp/rolling_origin.py` |
 
 ## Run it
 
@@ -313,6 +315,48 @@ What this says, plainly:
 - Only one test period is available, and the weights and station picks come from the same 2015-2022 years the models train on, so this does not show the picks would hold in other years.
 - This test shows the weighted series fits a little better; it cannot show why.
 
+### Does the weather gain hold when the cut moves? (`python -m wdp.rolling_origin`)
+
+The main results use one cut (train 2015-2022, test 2023-2025). To see whether that is a lucky period, the weather gain was measured again with the cut moved: for each test year 2018-2025, train on every earlier year (2015 up to the year before) and test on that one calendar year. Same models (calendar + week of year, with and without Toronto temperature), same Toronto-only weather, same cut convention (midnight fixed EST).
+
+**Rule fixed before running:** the gain is "stable" if it is positive in every test year and the 2023-2025 values lie inside the range of the earlier years. 2020 is reported but is the pandemic year.
+
+| Test year | Train years | R-squared week | R-squared week + weather | R-squared gain | RMSE week to week + weather (MW) | RMSE reduction | Bias of best model (MW) |
+|---|---|---|---|---|---|---|---|
+| 2018 | 3 | 0.685 | 0.905 | +0.220 | 1,302 to 714 | 45.1% | +67 |
+| 2019 | 4 | 0.752 | 0.913 | +0.161 | 1,128 to 669 | 40.8% | -46 |
+| 2020 (pandemic) | 5 | 0.675 | 0.858 | +0.183 | 1,424 to 940 | 33.9% | -452 |
+| 2021 | 6 | 0.669 | 0.893 | +0.224 | 1,324 to 751 | 43.3% | -64 |
+| 2022 | 7 | 0.739 | 0.898 | +0.159 | 1,180 to 738 | 37.5% | +307 |
+| 2023 | 8 | 0.730 | 0.857 | +0.127 | 1,116 to 812 | 27.3% | +414 |
+| 2024 | 9 | 0.646 | 0.802 | +0.156 | 1,353 to 1,011 | 25.3% | +693 |
+| 2025 | 10 | 0.499 | 0.729 | +0.230 | 1,739 to 1,278 | 26.5% | +1,036 |
+
+**Against the rule:**
+- **Positive in every year: yes.** The R-squared gain runs from +0.127 to +0.230.
+- **2023-2025 inside the earlier range: no.** The RMSE reduction is 25-27% in 2023-2025 against 34-45% before. The R-squared gain is mixed: 2023 (0.127) and 2024 (0.156) sit just below the earlier range of 0.159-0.224, and 2025 (0.230) just above it. So by the rule as written the gain is not "stable", though it is never small.
+- **Probable reason, not tested:** the best model's bias is under +310 MW through 2022 and then +414, +693 and +1,036 MW. The weather model cannot remove an error that has nothing to do with weather, so that error takes a larger share of the total and the percentage gain shrinks. The 2025 R-squared gain is high because the week-only model does especially badly that year (0.499).
+- **What it means for the main result:** the weather gain is not an artefact of one lucky test period. Its size varies by year (roughly 25-45% RMSE reduction), and it is smallest in the years the level shift affects most. The main result's +0.164 sits inside the yearly range; its -24% RMSE is typical of recent years and low for earlier ones.
+
+**Fixed cut against refitting each year, on the same 2023-2025 hours:**
+
+| Setup | R-squared week | R-squared week + weather | R-squared gain | RMSE with weather | RMSE reduction |
+|---|---|---|---|---|---|
+| Fixed cut (train 2015-2022 once, the main result) | 0.612 | 0.776 | +0.164 | 1,102 MW | 24.1% |
+| Rolling (refit before each year) | 0.626 | 0.797 | +0.171 | 1,051 MW | 26.3% |
+
+Refitting each year gives a slightly lower error (about 51 MW), but not in every year: 2023 is identical, because its rolling training years are the same 2015-2022. The gain comes from 2024 (-32 MW) and 2025 (-99 MW), and it is all in the average error. Splitting each year's error into bias (average error) and the spread left after removing it:
+
+| Year | Fixed: RMSE / bias / spread | Rolling: RMSE / bias / spread |
+|---|---|---|
+| 2023 | 812 / +414 / 698 | 812 / +414 / 698 |
+| 2024 | 1,043 / +742 / 734 | 1,011 / +693 / 736 |
+| 2025 | 1,377 / +1,150 / 757 | 1,278 / +1,036 / 749 |
+
+The spread barely changes (734 to 736, 757 to 749), so refitting does not follow the hourly pattern any better. It only moves the average level up, and by little: 50 to 115 MW of a 700 to 1,150 MW average error, because demand keeps climbing. This is consistent with the level shift described under Limitations, but that link is inferred and not isolated here. The fixed cut remains the headline because it was set in advance and is the more conservative of the two.
+
+Limits of this check: the training window grows from 3 to 10 years, so early cuts have less data; each year is one sample and the cuts overlap in their training data, so they are not independent tests; no intervals are given; it uses Toronto temperature, not the weighted multi-station series.
+
 ## Limitations
 
 - Explanatory power, not causation. These scores say how well a model fits unseen years, not why demand moves.
@@ -329,4 +373,5 @@ What this says, plainly:
 - Season by daylight hours or an annual smooth curve instead of week of year (week of year is done: the weather gain beyond season fell from +0.178 to +0.164).
 - Level shift: decided. It is kept as a stated limitation (see Limitations), not corrected in the model.
 - Weighted multi-station temperature: done (see Results). Not tried: more than a single temperature per zone (for example humidity or wind), or other weights such as population.
+- Rolling-origin check: done (see Results). Not done: intervals on the yearly gains, or a rolling check with the level shift removed.
 - Optional: point-in-time snapshots, only if profiling shows revisions.
