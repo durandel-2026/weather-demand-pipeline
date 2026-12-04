@@ -38,6 +38,7 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 | 8. Baseline, + month, + weather, + both | `python -m wdp.compare` | `src/wdp/compare.py`, `weather_model.py`, `season.py` |
 | 9. Raw vs cleaned weather | `python -m wdp.raw_vs_clean` | `src/wdp/raw_vs_clean.py` |
 | 10. Errors by year, season, time of day | `python -m wdp.errors` | `src/wdp/errors.py` |
+| 11. Does re-levelling for the level shift help? | `python -m wdp.level_shift` | `src/wdp/level_shift.py` |
 
 ## Run it
 
@@ -182,6 +183,18 @@ What the tables say, in plain terms:
 - **The afternoon is hardest, the evening easiest for the best model.** Afternoon RMSE is 1,264 against 993 in the evening. The weather gain is biggest in the afternoon (2,190 to 1,264), when heating and cooling load peak with temperature. Bias is similar through the day (+680 to +850 MW for the weather models), so it does not depend on time of day.
 - These are descriptions of how the fit behaves on 2023-2025. They are not causes.
 
+**What is behind the level shift?** The best model's average error by year (actual minus predicted) is -409 MW in 2020, -95 in 2021, +268 in 2022, then +414, +742 and +1,150 MW in 2023, 2024 and 2025. Weather does not explain it: 2025 was as mild as 2022 in mean temperature (9.8 C both). It is not a one-off in some hours either: the bias is similar overnight, morning, afternoon and evening, and the lowest hourly demand of the year rose from about 10,200-10,500 MW (2016-2019, 2021-2022) to 11,158 in 2024 and 11,536 in 2025. Mean exports (market minus Ontario demand) moved between 1,788 and 2,275 MW from 2020 to 2025 with no steady climb. The raw IESO files carry no note about a change in how Ontario Demand is counted, and a search of IESO's published planning documents found no definition change, only that IESO expects data centres, electric vehicles and other large new loads to raise demand ([2026 Annual Planning Outlook](https://ieso.ca/-/media/Files/IESO/Document-Library/planning-forecasts/apo/2026/2026-Annual-Planning-Outlook.pdf), [2025 Demand Forecast Methodology](https://ieso.ca/-/media/Files/IESO/Document-Library/planning-forecasts/apo/2025/Demand-Forecast-Methodology.pdf)). I did not read those documents end to end, so "no definition change" means none was found, not that none exists. The data fits a real rise in baseline demand, but it cannot name the cause.
+
+**Does re-levelling fix it?** `python -m wdp.level_shift` fits the best model once on 2015-2022 and shifts its predictions by a constant: the model's average error over the previous k years (k = 0 is the plain model). The constant only uses demand from before the year being predicted. k was to be chosen on validation years 2020-2022 (model trained on the years before each), then scored once on 2023-2025:
+
+| k (years of past error averaged) | Validation RMSE 2020 / 2021 / 2022 (mean) | Test RMSE 2023 / 2024 / 2025 (all) |
+|---|---|---|
+| 0 (plain model) | 940 / 751 / 738 (**810**, chosen) | 812 / 1,043 / 1,377 (**1,102**) |
+| 1 | 923 / 812 / 763 (833) | 713 / 804 / 860 (795) |
+| 2 | 945 / 756 / 849 (850) | 771 / 836 / 949 (855) |
+
+Validation picked the plain model, so by the rule set in advance, re-levelling was not adopted. On the test years re-levelling with k = 1 would have cut RMSE by 28% (1,102 to 795 MW) and the bias in 2025 from +1,150 to +408 MW. The reason validation missed it is that 2020-2022 had no sustained climb: there, last year's error was noise, and adding it made predictions slightly worse. Re-levelling only helps when the level keeps moving the same way, and that can be known only afterwards. So it is not a fix to build in. It is a way to see how much of the 2023-2025 error is the level moving: about 28% of the RMSE. Retraining on later years instead (not in the repo; a scratch test) helped less: for 2025 it cut RMSE from 1,377 to 1,278 MW using all earlier years and to 1,102 MW using the last 4 years.
+
 **Does cleaning change the answer?** No, not measurably. The cleaning step removed 10 of 96,138 weather rows (all with no temperature) and nothing else. `python -m wdp.raw_vs_clean` runs the same models on cleaned weather and on every downloaded row with no rules applied, reading a missing temperature as 0 C, which is the naive handling:
 
 | Weather input | Hours (train / test) | R-squared (+weather) | RMSE (MW) | Heat slope | Cool slope |
@@ -216,6 +229,6 @@ Fixed EST is slightly better on RMSE and R-squared in all four models (by 6 to 1
 ## Next steps
 
 - Season by daylight hours or an annual smooth curve instead of week of year (week of year is done: the weather gain beyond season fell from +0.178 to +0.164).
-- Level shift: errors by test year are done (bias grows from +414 to +1,150 MW for the best model). Next: try a trend or a later training window and see whether the bias shrinks.
+- Level shift: looked at (see Results). Demand rose about 400 MW a year from 2021 and the cause is not in these data. The decision is open: either accept it as a limit on a model trained on 2015-2022, or re-fit each year and say that the model is re-trained on a schedule.
 - Try a second Toronto station or a Toronto-area average.
 - Optional: point-in-time snapshots, only if profiling shows revisions.
