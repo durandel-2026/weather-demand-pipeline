@@ -27,8 +27,8 @@ def main() -> None:
     clean = pl.read_parquet("data/clean/weather.parquet").with_columns(
         pl.col("utc_ts").dt.truncate("1h").alias("hour"))
     quarantine = pl.read_parquet("data/quarantine/weather.parquet")
-    coords = {r["climate_id"]: (float(r["lat"]), float(r["lon"]), r["name"])
-              for r in csv.DictReader(open("data/station_coverage.csv", encoding="utf-8"))}
+    with open("data/station_coverage.csv", encoding="utf-8") as f:
+        coords = {r["climate_id"]: (float(r["lat"]), float(r["lon"]), r["name"]) for r in csv.DictReader(f)}
     stations = sorted(clean["station_id"].unique().to_list())
 
     wide = clean.group_by("hour", "station_id").agg(pl.col("temp_c").mean()).pivot(

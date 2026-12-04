@@ -68,8 +68,8 @@ def base_temp_c() -> float:
 
 
 def passing_stations() -> list:
-    rows = csv.DictReader(open(config.DATA / "station_quality.csv", encoding="utf-8"))
-    return [r["climate_id"] for r in rows if r["passes"] == "True"]
+    with open(config.DATA / "station_quality.csv", encoding="utf-8") as f:
+        return [r["climate_id"] for r in csv.DictReader(f) if r["passes"] == "True"]
 
 
 def _demean(df: pl.DataFrame, cols: list) -> pl.DataFrame:
@@ -115,7 +115,8 @@ def main() -> None:
     pl.Config.set_tbl_rows(-1)
     base_c = base_temp_c()
     keep = passing_stations()
-    names = {r["climate_id"]: r for r in csv.DictReader(open(config.DATA / "station_coverage.csv", encoding="utf-8"))}
+    with open(config.DATA / "station_coverage.csv", encoding="utf-8") as f:
+        names = {r["climate_id"]: r for r in csv.DictReader(f)}
 
     cal = load_mart().select("hour_start_utc", *KEYS)
     cut = config.TEST_START_UTC

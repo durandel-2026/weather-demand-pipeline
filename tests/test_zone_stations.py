@@ -63,7 +63,8 @@ def test_write_seed_gives_a_and_b_rows_for_every_zone(tmp_path):
               {"zone": "west", "share": 0.4, "a_station": "T", "b_station": "FAR"}]
     path = tmp_path / "seed.csv"
     write_seed(assign, path)
-    rows = list(csv.DictReader(open(path, encoding="utf-8")))
+    with open(path, encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
     assert [(r["assignment"], r["zone"], r["station_id"]) for r in rows] == [
         ("a", "toronto", "T"), ("a", "west", "T"), ("b", "toronto", "T"), ("b", "west", "FAR")]
     assert sum(float(r["weight"]) for r in rows if r["assignment"] == "a") == pytest.approx(1.0)

@@ -22,7 +22,8 @@ def main() -> None:
     path = config.DATA / "station_coverage.csv"
     if not path.exists():
         raise SystemExit(f"{path} not found. Run the station-coverage step first.")
-    rows = list(csv.DictReader(open(path, encoding="utf-8")))
+    with open(path, encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
     diff = station_list_diff(config.ECCC_STATIONS.values(), rows)
     if diff["only_in_config"] or diff["only_in_coverage"]:
         names = {r["climate_id"]: r["name"] for r in rows}

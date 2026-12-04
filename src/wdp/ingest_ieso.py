@@ -23,7 +23,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--years", type=int, nargs="*", default=[],
-        help="Also fetch yearly files. File names are UNVERIFIED: check config.py first.",
+        help="Also fetch the yearly files PUB_Demand_{year}.csv (the name pattern was checked against IESO's listing, see config.py).",
     )
     ap.add_argument(
         "--zonal-years", type=int, nargs="*", default=[],
