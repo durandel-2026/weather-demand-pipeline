@@ -4,8 +4,8 @@
 -- holiday join dropped days (for example a date or time-zone mismatch).
 with flagged as (
     select
-        year(cast((hour_start_utc at time zone 'UTC') - interval 5 hour as date)) as yr,
-        count(distinct cast((hour_start_utc at time zone 'UTC') - interval 5 hour as date)) as holiday_days
+        year(est_date) as yr,
+        count(distinct est_date) as holiday_days
     from {{ ref('hourly_demand_weather') }}
     where is_holiday
     group by 1

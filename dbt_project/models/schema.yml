@@ -26,3 +26,7 @@ models:
         tests: [not_null]
       - name: is_holiday
         tests: [not_null]
+      - name: est_month
+        tests: [not_null]
+      - name: est_date
+        tests: [not_null]

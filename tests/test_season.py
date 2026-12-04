@@ -1,11 +1,8 @@
 """Calendar + month baseline, on synthetic data where the true effects are known."""
-from datetime import datetime, timezone
-
 import pytest
 
 pl = pytest.importorskip("polars")
 
-from wdp.modeling import add_est_month  # noqa: E402
 from wdp.season import fit_season_baseline, predict_season_baseline  # noqa: E402
 
 
@@ -31,14 +28,6 @@ def synthetic(skip=None):
 
 def fit(df):
     return fit_season_baseline(df)  # est_month is already in the synthetic frames
-
-
-def test_est_month_follows_the_est_clock():
-    # 2023-02-01 03:00 UTC is still 22:00 on Jan 31 in EST; 05:00 UTC is Feb 1 00:00 EST
-    df = pl.DataFrame({"hour_start_utc": [datetime(2023, 2, 1, 3, tzinfo=timezone.utc),
-                                          datetime(2023, 2, 1, 5, tzinfo=timezone.utc)]},
-                      schema_overrides={"hour_start_utc": pl.Datetime("us", "UTC")})
-    assert add_est_month(df)["est_month"].to_list() == [1, 2]
 
 
 def test_exact_additive_data_is_predicted_exactly():

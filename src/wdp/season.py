@@ -12,15 +12,17 @@ No extra libraries. Explanatory power only, no causal claim.
 """
 import polars as pl
 
-from .modeling import CALENDAR_KEYS, TARGET, add_est_month
+from .modeling import CALENDAR_KEYS, TARGET
 from .weather_model import WEATHER, solve_slopes
 
 MONTH = ["est_month"]
 
 
 def _with_month(df: pl.DataFrame) -> pl.DataFrame:
-    """The mart has no month column, so derive it from the UTC hour start unless it is there."""
-    return df if "est_month" in df.columns else add_est_month(df)
+    """est_month comes from the dbt mart, the one place the UTC->EST shift is written."""
+    if "est_month" not in df.columns:
+        raise ValueError("est_month is missing: build the mart with `dbt build` (it computes the calendar columns)")
+    return df
 
 
 def _two_way(df: pl.DataFrame, cols: list, tol: float = 1e-9, max_iter: int = 1000):

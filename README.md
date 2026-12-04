@@ -2,7 +2,7 @@
 
 A validated data pipeline that joins Environment and Climate Change Canada (ECCC) weather from one Toronto station with IESO's province-wide Ontario hourly demand, quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
 
-> Status: ingest, clean, profile, dbt (22 of 22 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
+> Status: ingest, clean, profile, dbt (25 of 25 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
 
 ## The question
 
@@ -85,7 +85,7 @@ Trade-off: older pulls are not cleaned, so a revision check (assumption 5) has t
 
 ## Data dictionary
 
-The final table is `hourly_demand_weather` (dbt mart, 96,127 rows, one per UTC hour). Ranges are from the real data.
+The final table is `hourly_demand_weather` (dbt mart, 96,127 rows, one per UTC hour). Ranges are from the real data. All the `est_*` columns and `is_holiday` are derived in the mart from one expression, `est_ts` (UTC minus 5 hours); nothing downstream recomputes them.
 
 | Column | Type | Unit / values | Meaning |
 |---|---|---|---|
@@ -97,6 +97,8 @@ The final table is `hourly_demand_weather` (dbt mart, 96,127 rows, one per UTC h
 | `cooling_degrees` | decimal | degrees C, 0 or more | `max(temp_c - 18, 0)` |
 | `est_hour` | integer | 0 to 23 | Hour of day when the demand hour starts, in fixed EST (UTC-5). 0 means 00:00-01:00. |
 | `est_dow` | integer | 0 to 6 | Day of week on the EST calendar. Sunday = 0, Saturday = 6. |
+| `est_month` | integer | 1 to 12 | Month on the EST calendar. Used as the season in the month models. |
+| `est_date` | date | | Calendar date on the EST clock. The date that `is_holiday` is looked up on. |
 | `is_holiday` | true/false | | The EST date is one of the 9 Ontario statutory holidays in the `ontario_holidays` seed. |
 
 The clean and quarantine files (`data/clean`, `data/quarantine`) also carry `source_file` and `received_at`. The quarantine files add `reject_reason`, one of `NULL_TIMESTAMP`, `MISSING_VALUE`, `SENTINEL_VALUE`, `OUT_OF_RANGE`, `FLAGGED`, `DUPLICATE_KEY`, `SHORT_ROW`.
