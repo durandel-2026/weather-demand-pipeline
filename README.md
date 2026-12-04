@@ -406,17 +406,17 @@ The spread barely changes (734 to 736, 757 to 749), so refitting does not follow
 
 | Test year | RMSE reduction as scored (95% interval) | RMSE reduction, average error removed (95% interval) |
 |---|---|---|
-| 2018 | 45.1% (41.4 to 48.4) | 44.4% (40.8 to 47.5) |
-| 2019 | 40.8% (37.6 to 43.8) | 40.8% (37.5 to 43.8) |
-| 2020 (pandemic) | 33.9% (30.1 to 37.7) | 39.2% (35.4 to 42.6) |
-| 2021 | 43.3% (39.7 to 46.3) | 43.2% (39.4 to 46.3) |
-| 2022 | 37.5% (33.9 to 41.0) | 41.1% (37.8 to 44.1) |
-| 2023 | 27.3% (22.0 to 32.4) | 36.2% (31.3 to 40.9) |
-| 2024 | 25.3% (21.1 to 29.1) | 40.9% (37.7 to 43.8) |
-| 2025 | 26.5% (22.5 to 30.4) | 43.8% (40.1 to 47.4) |
+| 2018 | 45.1% (41.5 to 48.4) | 44.4% (40.8 to 47.5) |
+| 2019 | 40.8% (37.6 to 43.7) | 40.8% (37.5 to 43.7) |
+| 2020 (pandemic) | 33.9% (29.9 to 37.6) | 39.2% (35.1 to 42.6) |
+| 2021 | 43.3% (39.9 to 46.5) | 43.2% (39.5 to 46.4) |
+| 2022 | 37.5% (33.9 to 40.9) | 41.1% (37.9 to 44.1) |
+| 2023 | 27.3% (21.8 to 32.2) | 36.2% (31.1 to 40.8) |
+| 2024 | 25.3% (21.1 to 29.0) | 40.9% (37.7 to 43.9) |
+| 2025 | 26.5% (22.3 to 30.3) | 43.8% (40.1 to 47.4) |
 
-- **2023's shortfall is within noise, by the rule.** Its average-removed interval (31.3 to 40.9) overlaps the 2018-2022 range (39.2 to 44.4). The earlier "not supported" verdict rested on a 3-point gap that a different sample of 2023's days could have closed. It does not show that the level-shift explanation fails in 2023, and it does not show that it holds there either.
-- **The drop as scored is more than noise.** The 2023-2025 intervals as scored (top end 32.4%) lie below the lowest earlier year's value (33.9%, 2020). The weather gain really is smaller in those years before the average error is removed, which is consistent with the level-shift explanation.
+- **2023's shortfall is within noise, by the rule.** Its average-removed interval (31.1 to 40.8) overlaps the 2018-2022 range (39.2 to 44.4). The earlier "not supported" verdict rested on a 3-point gap that a different sample of 2023's days could have closed. It does not show that the level-shift explanation fails in 2023, and it does not show that it holds there either.
+- **The drop as scored is more than noise.** The 2023-2025 intervals as scored (top end 32.2%) lie below the lowest earlier year's value (33.9%, 2020). The weather gain really is smaller in those years before the average error is removed, which is consistent with the level-shift explanation.
 - **What the intervals cover:** which days of that one year were sampled. They do not cover the uncertainty in the fitted models or how much gains differ from year to year, so they are narrower than the true uncertainty.
 
 Limits of this check: the training window grows from 3 to 10 years, so early cuts have less data; each year is one sample and the cuts overlap in their training data, so they are not independent tests; no intervals are given; it uses Toronto temperature, not the weighted multi-station series.

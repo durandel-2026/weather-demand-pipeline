@@ -53,7 +53,7 @@ def day_rows(test: pl.DataFrame, pred_week, pred_weather) -> list:
     ea, eb = test[TARGET] - pred_week, test[TARGET] - pred_weather
     d = pl.DataFrame({"day": test["est_date"], "ea": ea, "eb": eb}).group_by("day").agg(
         pl.len().alias("n"), pl.col("ea").sum().alias("sa"), (pl.col("ea") ** 2).sum().alias("sa2"),
-        pl.col("eb").sum().alias("sb"), (pl.col("eb") ** 2).sum().alias("sb2"))
+        pl.col("eb").sum().alias("sb"), (pl.col("eb") ** 2).sum().alias("sb2")).sort("day")  # fixed order, or the seed picks different days each run
     return [tuple(r) for r in d.select("n", "sa", "sa2", "sb", "sb2").iter_rows()]
 
 

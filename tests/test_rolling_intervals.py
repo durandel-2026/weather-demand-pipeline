@@ -29,3 +29,16 @@ def test_bootstrap_is_repeatable_and_the_interval_contains_the_point():
 def test_identical_days_give_a_zero_width_interval():
     out = bootstrap([day(24, 8.0, 4.0)] * 10, reps=100, seed=1)["scored"]
     assert out["ci95_low"] == pytest.approx(out["ci95_high"])
+
+
+def test_day_rows_come_back_in_the_same_order_whatever_the_row_order():
+    pl = pytest.importorskip("polars")
+    import datetime as dt
+    from wdp.rolling_intervals import day_rows
+    from wdp.modeling import TARGET
+    days = [dt.date(2024, 1, d) for d in range(1, 11)]
+    test = pl.DataFrame({"est_date": [d for d in days for _ in range(3)], TARGET: [100.0 + i for i in range(30)]})
+    pw, px = pl.Series([90.0] * 30), pl.Series([95.0] * 30)
+    a = day_rows(test, pw, px)
+    b = day_rows(test.with_row_index().sort(pl.col("index").reverse()).drop("index"), pw, px)
+    assert a == b and a == sorted(a)
