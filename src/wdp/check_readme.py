@@ -82,6 +82,18 @@ def expected(r: dict, manifest: dict) -> list:
         val_cell = f"{f0(v[0])} / {f0(v[1])} / {f0(v[2])} ({'**' + mean_v + '**, chosen' if chosen else mean_v})"
         test_cell = f"{f0(t[0])} / {f0(t[1])} / {f0(t[2])} ({'**' + overall + '**' if chosen else overall})"
         add(f"level shift k={k}", f"| {label} | {val_cell} | {test_cell} |")
+    lo = r["level_shift_out_of_sample"]
+    for k in ("0", "1", "2"):
+        v = [x["rmse_mw"] for x in lo["validation"][k]]
+        offs = [x["offset_mw"] for x in lo["validation"][k]]
+        t = [x["rmse_mw"] for x in lo["test"][k]]
+        chosen = int(k) == lo["chosen_k"]
+        mean_v, overall = f0(lo["validation_mean_rmse"][k]), f0(lo["test"][k + "_overall_rmse"])
+        label = "0 (plain, frozen)" if k == "0" else k
+        off_cell = "none" if k == "0" else " / ".join(f"{o:+,.0f}" for o in offs)
+        val_cell = f"{f0(v[0])} / {f0(v[1])} / {f0(v[2])} ({'**' + mean_v + '**, chosen' if chosen else mean_v})"
+        test_cell = f"{f0(t[0])} / {f0(t[1])} / {f0(t[2])} ({'**' + overall + '**' if chosen else overall})"
+        add(f"out-of-sample level shift k={k}", f"| {label} | {val_cell} | {off_cell} | {test_cell} |")
     # station comparison
     sc = r["station_compare"]
     add("station common hours", f"{sc['common_hours']:,} hours")
