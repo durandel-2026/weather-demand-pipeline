@@ -13,6 +13,7 @@ import polars as pl
 
 from . import config, rules
 from .ieso_parse import parse_ieso_csv
+from .zonal import ZONES, load_zonal
 
 # ASCII tables: the default box-drawing characters crash on a Windows (cp1252) console.
 pl.Config.set_tbl_formatting("ASCII_MARKDOWN")
@@ -158,6 +159,28 @@ def clean_demand(df: pl.DataFrame):
     return clean, quarantine
 
 
+def clean_zonal(zonal: pl.DataFrame, demand: pl.DataFrame):
+    """Zonal rows -> (clean, quarantine). `demand` is the CLEAN Ontario-wide demand (hour_start_utc,
+    ontario_demand_mw); it is the reference the zones must add up to, because the zonal files' own
+    Ontario Demand column disagrees with it on 22 hours."""
+    zones = [z.lower() for z in ZONES]
+    ref = demand.select("hour_start_utc", pl.col("ontario_demand_mw").alias("reference_mw"))
+    df = zonal.join(ref, on="hour_start_utc", how="left").with_columns(
+        pl.sum_horizontal([pl.col(z) for z in zones]).alias("zone_sum_mw"))
+    gap = (pl.col("zone_sum_mw") - pl.col("reference_mw")).abs() / pl.col("reference_mw")
+    reason = (
+        pl.when(pl.col("hour_start_utc").is_null()).then(pl.lit(rules.NULL_TIMESTAMP))
+        .when(pl.any_horizontal([pl.col(z).is_null() for z in zones])).then(pl.lit(rules.MISSING_VALUE))
+        .when(pl.col("reference_mw").is_null()).then(pl.lit(rules.NO_DEMAND_MATCH))
+        .when(gap > rules.ZONAL_MAX_GAP_SHARE).then(pl.lit(rules.ZONE_SUM_MISMATCH))
+    )
+    df = df.with_row_index("_i").with_columns(reason.otherwise(None).cast(pl.Utf8).alias("reject_reason"))
+    df = _flag_duplicates(df, ["hour_start_utc"])
+    clean = df.filter(pl.col("reject_reason").is_null()).drop("_i", "reject_reason")
+    quarantine = df.filter(pl.col("reject_reason").is_not_null()).drop("_i")
+    return clean, quarantine
+
+
 DEMAND_RAW_SCHEMA = {
     "hour_start_utc": pl.Datetime("us", "UTC"),
     "ontario_demand_mw": pl.Float64,
@@ -195,6 +218,15 @@ def main() -> None:
     print(f"demand: {d_clean.height:,} clean, {d_quar.height:,} quarantined")
     if d_quar.height:
         print(d_quar.group_by("reject_reason").len().sort("len", descending=True))
+
+    zonal_files = latest_pulls(sorted((config.RAW / "ieso_zonal").glob("PUB_DemandZonal_*.csv")))
+    if zonal_files:  # optional: only needed for the weather-station choice
+        z_clean, z_quar = clean_zonal(load_zonal(zonal_files), d_clean)
+        z_clean.write_parquet(config.CLEAN / "zonal.parquet")
+        z_quar.write_parquet(config.QUARANTINE / "zonal.parquet")
+        print(f"zonal demand: {z_clean.height:,} clean, {z_quar.height:,} quarantined")
+        if z_quar.height:
+            print(z_quar.group_by("reject_reason").len().sort("len", descending=True))
 
 
 if __name__ == "__main__":

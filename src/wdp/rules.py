@@ -12,12 +12,19 @@ SENTINEL_VALUE = "SENTINEL_VALUE"
 OUT_OF_RANGE = "OUT_OF_RANGE"
 FLAGGED = "FLAGGED"
 DUPLICATE_KEY = "DUPLICATE_KEY"
+ZONE_SUM_MISMATCH = "ZONE_SUM_MISMATCH"  # the 10 zones do not add up to Ontario Demand (zonal data)
+NO_DEMAND_MATCH = "NO_DEMAND_MATCH"  # zonal hour has no Ontario-wide demand row to check it against
 SHORT_ROW = "SHORT_ROW"  # CSV row with fewer fields than the header needs (set by ieso_parse)
 
 SENTINELS = (-9999.0, -999.9, -99.9, 9999.0)
 
 TEMP_MIN_C, TEMP_MAX_C = -50.0, 45.0
 DEMAND_MIN_MW, DEMAND_MAX_MW = 5_000.0, 30_000.0  # all-time peak is ~27,000 MW
+
+# Zonal demand: how far the sum of the 10 zones may be from Ontario Demand, as a share of it.
+# The sums normally sit within about 0.5% (IESO's own Zone Total differs from Ontario Demand by that
+# much on average); 5% separates the 166 clearly off hours (0.17% of all hours) from ordinary ones.
+ZONAL_MAX_GAP_SHARE = 0.05
 
 BAD_FLAGS: frozenset = frozenset()
 
