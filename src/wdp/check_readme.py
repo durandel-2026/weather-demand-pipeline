@@ -21,6 +21,11 @@ def f0(x):
     return f"{x:,.0f}"
 
 
+def sg(x, digits):
+    """Signed number as the README writes it: +0.164, -0.012 (never '+-0.012')."""
+    return f"{x:+.{digits}f}"
+
+
 def expected(r: dict, manifest: dict) -> list:
     """(label, text) pairs: each text must appear in the README."""
     out = []
@@ -29,14 +34,20 @@ def expected(r: dict, manifest: dict) -> list:
     for key, _ in MODELS + [("training_average_floor", "")]:
         m = r[key]
         add(f"results row {key}", f"| {m['rows']:,} | {f0(m['rmse_mw'])} | {f0(m['mae_mw'])} | {m['r2']:.3f} |")
-    add("weather gain", f"+{r['gain']['r2_points']:.3f}")
-    add("weather gain beyond month", f"+{r['gain_beyond_season']['r2_points']:.3f}")
-    for key in ("calendar_plus_weather", "calendar_plus_month_plus_weather"):
-        add(f"slopes {key}", f"+{r[key]['heat_mw_per_degree']:.0f} MW")
-        add(f"slopes {key} cool", f"+{r[key]['cool_mw_per_degree']:.0f} MW")
+    base, mon, wx, mwx = (r[k] for k in ("calendar_baseline", "calendar_plus_month", "calendar_plus_weather", "calendar_plus_month_plus_weather"))
+    g, gs = r["gain"], r["gain_beyond_season"]
+    add("weather gain", f"raises R-squared from {base['r2']:.3f} to {wx['r2']:.3f} ({sg(g['r2_points'], 3)}) and cuts RMSE from "
+        f"{f0(base['rmse_mw'])} to {f0(wx['rmse_mw'])} MW ({-g['rmse_pct']:+.0f}%)")
+    add("month alone", f"Month alone raises R-squared from {base['r2']:.3f} to {mon['r2']:.3f} ({sg(mon['r2'] - base['r2'], 3)})")
+    add("weather gain beyond month", f"raises R-squared from {mon['r2']:.3f} to {mwx['r2']:.3f} ({sg(gs['r2_points'], 3)}) and cuts RMSE from "
+        f"{f0(mon['rmse_mw'])} to {f0(mwx['rmse_mw'])} MW ({-gs['rmse_pct']:+.0f}%)")
+    add("slopes without month", f"are {sg(wx['heat_mw_per_degree'], 0)} MW per degree C below 18 C and {sg(wx['cool_mw_per_degree'], 0)} MW per degree C above 18 C")
+    add("slopes with month", f"they fall to {sg(mwx['heat_mw_per_degree'], 0)} MW per heating degree C and {sg(mwx['cool_mw_per_degree'], 0)} MW per cooling degree C")
     wk, wkw = r["calendar_plus_week"], r["calendar_plus_week_plus_weather"]
-    add("week gain", f"+{wkw['r2'] - wk['r2']:.3f}")
-    add("week slopes", f"+{wkw['heat_mw_per_degree']:.1f} MW per heating degree C and +{wkw['cool_mw_per_degree']:.1f} MW")
+    add("week gain", f"Adding weather on top raises it to {wkw['r2']:.3f} ({sg(wkw['r2'] - wk['r2'], 3)}, RMSE {f0(wk['rmse_mw'])} to "
+        f"{f0(wkw['rmse_mw'])} MW, {-100 * (1 - wkw['rmse_mw'] / wk['rmse_mw']):+.1f}%)")
+    add("week slopes", f"slopes beyond week are {sg(wkw['heat_mw_per_degree'], 1)} MW per heating degree C and {sg(wkw['cool_mw_per_degree'], 1)} MW per cooling "
+        f"degree C (beyond month: {sg(mwx['heat_mw_per_degree'], 1)} and {sg(mwx['cool_mw_per_degree'], 1)})")
     # raw vs clean
     for label, k in (("cleaned", "cleaned"), ("raw", "raw_zero_fill")):
         c = r["raw_vs_clean"][k]
@@ -65,9 +76,12 @@ def expected(r: dict, manifest: dict) -> list:
     for k in ("0", "1", "2"):
         v = [x["rmse_mw"] for x in ls["validation"][k]]
         t = [x["rmse_mw"] for x in ls["test"][k]]
-        add(f"level shift k={k}", f"{f0(v[0])} / {f0(v[1])} / {f0(v[2])}")
-        add(f"level shift k={k} test", f"{f0(t[0])} / {f0(t[1])} / {f0(t[2])}")
-        add(f"level shift k={k} overall", f"{f0(ls['test'][k + '_overall_rmse'])}")
+        mean_v, overall = f0(sum(v) / len(v)), f0(ls["test"][k + "_overall_rmse"])
+        chosen = int(k) == ls["chosen_k"]
+        label = "0 (plain model)" if k == "0" else k
+        val_cell = f"{f0(v[0])} / {f0(v[1])} / {f0(v[2])} ({'**' + mean_v + '**, chosen' if chosen else mean_v})"
+        test_cell = f"{f0(t[0])} / {f0(t[1])} / {f0(t[2])} ({'**' + overall + '**' if chosen else overall})"
+        add(f"level shift k={k}", f"| {label} | {val_cell} | {test_cell} |")
     # station comparison
     sc = r["station_compare"]
     add("station common hours", f"{sc['common_hours']:,} hours")
@@ -84,11 +98,11 @@ def expected(r: dict, manifest: dict) -> list:
     # rolling origin
     ro = r["rolling_origin"]
     for x in ro["yearly"]:
-        add(f"rolling {x['test_year']}", f"| {x['train_years']} | {x['r2_week']:.3f} | {x['r2_week_weather']:.3f} | +{x['r2_gain']:.3f} | "
+        add(f"rolling {x['test_year']}", f"| {x['train_years']} | {x['r2_week']:.3f} | {x['r2_week_weather']:.3f} | {sg(x['r2_gain'], 3)} | "
             f"{f0(x['rmse_week'])} to {f0(x['rmse_week_weather'])} | {x['rmse_gain_pct']:.1f}% | {x['bias_best_mw']:+,.0f} |")
     for label, k in (("fixed", "fixed_cut"), ("rolling", "rolling")):
         x = ro["same_hours_2023_2025"][k]
-        add(f"fixed vs rolling {label}", f"| {x['r2_week']:.3f} | {x['r2_week_weather']:.3f} | +{x['r2_gain']:.3f} | {f0(x['rmse_week_weather'])} MW | {x['rmse_gain_pct']:.1f}% |")
+        add(f"fixed vs rolling {label}", f"| {x['r2_week']:.3f} | {x['r2_week_weather']:.3f} | {sg(x['r2_gain'], 3)} | {f0(x['rmse_week_weather'])} MW | {x['rmse_gain_pct']:.1f}% |")
     for y, v in ro["bias_split"].items():
         f, g = v["fixed"], v["rolling"]
         add(f"bias split {y}", f"| {y} | {f0(f['rmse_mw'])} / {f['bias_mw']:+,.0f} / {f0(f['rmse_without_bias_mw'])} | "
@@ -100,14 +114,16 @@ def expected(r: dict, manifest: dict) -> list:
         add(f"intervals {x['test_year']}", f"| {a['gain_pct']:.1f}% ({a['ci95_low']:.1f} to {a['ci95_high']:.1f}) | "
             f"{b['gain_pct']:.1f}% ({b['ci95_low']:.1f} to {b['ci95_high']:.1f}) |")
     for y, x in r["retrain_window"].items():
-        add(f"retrain {y}", f"| {y} | {f0(x['fixed_2015_2022']['rmse_mw'])} |")
-        add(f"retrain {y} last 4", f"| {f0(x['last_4_years']['rmse_mw'])} |")
+        fixed, allv, last4 = (f0(x[k]["rmse_mw"]) for k in ("fixed_2015_2022", "all_earlier_years", "last_4_years"))
+        allv = f"{allv} (same training years)" if y == "2023" else allv
+        add(f"retrain {y}", f"| {y} | {fixed} | {allv} | {last4} |")
     # row counts (manifest)
     rows = manifest["rows"]
     add("weather rows, all stations", f"{rows['clean']['weather']:,} rows clean and {rows['quarantine']['weather']:,} quarantined")
-    add("clean demand rows", f"{rows['clean']['demand']:,}")
-    add("zonal rows", f"{rows['clean']['zonal']:,} clean")
-    add("mart hours", f"{rows['mart_hours']['warehouse.duckdb']:,} rows")
+    dc, dq = rows["clean"]["demand"], rows["quarantine"]["demand"]
+    add("demand rows", f"| {dc + dq:,} | {dc:,} | {dq:,} |")
+    add("zonal rows", f"{rows['clean']['zonal']:,} clean hours, {rows['quarantine']['zonal']:,} quarantined")
+    add("mart hours", f"dbt mart, {rows['mart_hours']['warehouse.duckdb']:,} rows")
     return out
 
 
