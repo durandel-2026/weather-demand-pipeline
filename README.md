@@ -224,11 +224,11 @@ Fixed EST is slightly better on RMSE and R-squared in all four models (by 6 to 1
 - Holidays are the 9 statutory Ontario holidays on their actual dates. Civic Holiday, Easter Monday and weekend substitute days are not flagged, and nearby "bridge" days are not either.
 - 2020 (the pandemic) stays in the training years and is not treated specially.
 - The 2026 demand (8,041 hours) is not used because there is no 2026 weather.
-- Demand level rose in 2024-2025 (see Results), which the model cannot learn from 2015-2022.
+- **Demand level shift, accepted as a limit and not fitted away.** Demand has run above the model's expectation since 2022, by +414 MW on average in 2023, +742 in 2024 and +1,150 in 2025 for the best model, and the model (trained on 2015-2022) cannot know that. This is about half of the best model's remaining squared error (26% in 2023, 51% in 2024, 70% in 2025). The cause is not in these data. Re-levelling with the previous year's error would have cut test RMSE by 28%, but it was not chosen on validation years and only works if the climb continues, so it is not used. All reported scores include this error, so the weather gain is measured against a model that is already off by the shift. Read the test-year scores as 'on years after the training window', not as a forecast of any later year.
 
 ## Next steps
 
 - Season by daylight hours or an annual smooth curve instead of week of year (week of year is done: the weather gain beyond season fell from +0.178 to +0.164).
-- Level shift: looked at (see Results). Demand rose about 400 MW a year from 2021 and the cause is not in these data. The decision is open: either accept it as a limit on a model trained on 2015-2022, or re-fit each year and say that the model is re-trained on a schedule.
+- Level shift: decided. It is kept as a stated limitation (see Limitations), not corrected in the model.
 - Try a second Toronto station or a Toronto-area average.
 - Optional: point-in-time snapshots, only if profiling shows revisions.
