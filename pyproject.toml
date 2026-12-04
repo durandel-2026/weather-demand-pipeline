@@ -3,16 +3,18 @@ name = "weather-demand-pipeline"
 version = "0.1.0"
 description = "Validated pipeline joining ECCC Toronto weather and IESO Ontario demand."
 requires-python = ">=3.11"
+# Ranges: the major versions the project was run and tested with (see requirements.lock for the exact ones).
 dependencies = [
-    "polars>=1.0",
-    "pyarrow",
-    "duckdb",
-    "requests",
-    "dbt-duckdb",
+    "polars>=2.0,<3",
+    "pyarrow>=20,<27",
+    "duckdb>=2.0,<3",
+    "requests>=2.30,<3",
+    "dbt-duckdb>=1.11,<2",
+    "pyyaml>=6,<7",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest>=8,<10"]
 
 [build-system]
 requires = ["setuptools>=68"]
