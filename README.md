@@ -61,6 +61,7 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 | 13. Toronto-only vs weighted multi-station temperature | `python -m wdp.station_compare` | `src/wdp/station_compare.py`, `dbt_project/models/marts/zone_weighted_temp.sql` |
 | 14. Does the weather gain hold when the cut moves? | `python -m wdp.rolling_origin` | `src/wdp/rolling_origin.py` |
 | 15. Same, with the level shift removed (diagnostic) | `python -m wdp.rolling_no_shift` | `src/wdp/rolling_no_shift.py` |
+| 16. 95% intervals on the yearly weather gains | `python -m wdp.rolling_intervals` | `src/wdp/rolling_intervals.py` |
 
 ## Run it
 
@@ -74,7 +75,7 @@ make all
 
 **Dependencies.** `pyproject.toml` declares each direct dependency with a range (the major versions this project was run with; PyYAML is now declared, it was only arriving through dbt). `requirements.lock` lists the exact versions of everything installed when the results in this README were produced (`pip install -r requirements.lock`, then `pip install --no-deps -e .`). Checked on 2026-12-04 in a fresh virtual environment on Windows: the lock installs, `pip check` reports no broken requirements, dbt imports, and the 86 unit tests pass. Not checked: other operating systems, or the full pipeline from the fresh environment (only the unit tests were run). GitHub Actions still installs from `pyproject.toml` (newest versions inside the ranges), so it also tells us if a new release breaks the tests.
 
-The steps are defined once, in `src/wdp/run_all.py`, and run in order with plain Python, so `make` is optional: `python -m wdp.run_all` (everything), `--list` (the steps), `--skip-network` (everything except the downloads), `--from clean-data`, `--only analysis,crosscheck`, `--dry-run`. It stops at the first failing step. The Makefile targets just call it. The order is: `ingest-eccc` and `ingest-ieso` (all 40 ECCC stations about 4 GB, Ontario-wide demand, the 10 zonal files), `station-coverage`, `check-stations` (fails if `config.ECCC_STATIONS` differs from the coverage output), `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zone-a`, `dbt-zone-b`, `crosscheck`, the eight analysis modules, then `manifest`. The last step writes `data/run_manifest.json`: the git commit (and any uncommitted files), package versions, the size and SHA-256 of every raw file the cleaning step read (newest pull of each), rows per stage (clean, quarantine, and hours in each dbt mart), and the hash of the seed and of `model_results.json`. It lets a result be traced to the exact inputs; it is not a lock, and nothing yet compares one manifest with another.
+The steps are defined once, in `src/wdp/run_all.py`, and run in order with plain Python, so `make` is optional: `python -m wdp.run_all` (everything), `--list` (the steps), `--skip-network` (everything except the downloads), `--from clean-data`, `--only analysis,crosscheck`, `--dry-run`. It stops at the first failing step. The Makefile targets just call it. The order is: `ingest-eccc` and `ingest-ieso` (all 40 ECCC stations about 4 GB, Ontario-wide demand, the 10 zonal files), `station-coverage`, `check-stations` (fails if `config.ECCC_STATIONS` differs from the coverage output), `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zone-a`, `dbt-zone-b`, `crosscheck`, the nine analysis modules, then `manifest`. The last step writes `data/run_manifest.json`: the git commit (and any uncommitted files), package versions, the size and SHA-256 of every raw file the cleaning step read (newest pull of each), rows per stage (clean, quarantine, and hours in each dbt mart), and the hash of the seed and of `model_results.json`. It lets a result be traced to the exact inputs; it is not a lock, and nothing yet compares one manifest with another.
 
 Checked on 2026-12-04 by running `python -m wdp.run_all --skip-network`: all 16 steps exited 0 (about 3 minutes, most of it cleaning and the raw-vs-clean build) and `data/model_results.json` was unchanged to within 1e-9. The unit tests cover the step order, selection and stop-on-failure. The three download steps were run for real the same day (`ingest-eccc` 802 s, `ingest-ieso` 17 s, `station-coverage` 11 s, all exit 0). They added a second pull of every file without touching the first (raw files went from 465 to 929), and the pipeline re-run on the new pulls gave the same results to within 1e-9, with cleaning using the newest pull only. The 40 stations in `config.ECCC_STATIONS` match the station-coverage output exactly. The list is still a hand-kept copy, but the new `check-stations` step compares it with the coverage output on every run and stops with the differences if they disagree (it never edits either one; checked by passing it a list with one station removed and one invented). `make` is not installed on the Windows machine this was developed on, so the Makefile itself has never been executed; it only forwards to the runner.
 
@@ -399,6 +400,23 @@ The spread barely changes (734 to 736, 757 to 749), so refitting does not follow
 - **2023 is not explained here.** Its week-only model had a smaller average error (+221 MW) than the weather model (+414 MW), so the weather model's extra bias takes a larger share. I did not test why. One year is also within normal year-to-year variation, and no intervals were calculated, so I would not read 3 points as a clear departure.
 - **This is a diagnostic, not a result to quote.** Subtracting a year's own average error uses that year's actual demand, which a forecast never has. It says what the weather gain looks like with the level fixed. It does not say a model could reach it.
 
+**Intervals on the yearly gains (`python -m wdp.rolling_intervals`).** For each test year, whole days were resampled with replacement (2,000 times, fixed seed) and the gain recomputed each time. **Rule fixed before running:** 2023's shortfall in the average-removed gain counts as within noise if its interval overlaps the 2018-2022 range (39.2% to 44.4%).
+
+| Test year | RMSE reduction as scored (95% interval) | RMSE reduction, average error removed (95% interval) |
+|---|---|---|
+| 2018 | 45.1% (41.4 to 48.4) | 44.4% (40.8 to 47.5) |
+| 2019 | 40.8% (37.6 to 43.8) | 40.8% (37.5 to 43.8) |
+| 2020 (pandemic) | 33.9% (30.1 to 37.7) | 39.2% (35.4 to 42.6) |
+| 2021 | 43.3% (39.7 to 46.3) | 43.2% (39.4 to 46.3) |
+| 2022 | 37.5% (33.9 to 41.0) | 41.1% (37.8 to 44.1) |
+| 2023 | 27.3% (22.0 to 32.4) | 36.2% (31.3 to 40.9) |
+| 2024 | 25.3% (21.1 to 29.1) | 40.9% (37.7 to 43.8) |
+| 2025 | 26.5% (22.5 to 30.4) | 43.8% (40.1 to 47.4) |
+
+- **2023's shortfall is within noise, by the rule.** Its average-removed interval (31.3 to 40.9) overlaps the 2018-2022 range (39.2 to 44.4). The earlier "not supported" verdict rested on a 3-point gap that a different sample of 2023's days could have closed. It does not show that the level-shift explanation fails in 2023, and it does not show that it holds there either.
+- **The drop as scored is more than noise.** The 2023-2025 intervals as scored (top end 32.4%) lie below the lowest earlier year's value (33.9%, 2020). The weather gain really is smaller in those years before the average error is removed, which is consistent with the level-shift explanation.
+- **What the intervals cover:** which days of that one year were sampled. They do not cover the uncertainty in the fitted models or how much gains differ from year to year, so they are narrower than the true uncertainty.
+
 Limits of this check: the training window grows from 3 to 10 years, so early cuts have less data; each year is one sample and the cuts overlap in their training data, so they are not independent tests; no intervals are given; it uses Toronto temperature, not the weighted multi-station series.
 
 ## Limitations
@@ -417,6 +435,6 @@ Limits of this check: the training window grows from 3 to 10 years, so early cut
 - Season by daylight hours or an annual smooth curve instead of week of year (week of year is done: the weather gain beyond season fell from +0.178 to +0.164).
 - Level shift: decided. It is kept as a stated limitation (see Limitations), not corrected in the model.
 - Weighted multi-station temperature: done (see Results). Not tried: more than a single temperature per zone (for example humidity or wind), or other weights such as population.
-- Rolling-origin check: done (see Results). Not done: intervals on the yearly gains, or a rolling check with the level shift removed.
+- Rolling-origin check: done, with the level shift removed and intervals on the yearly gains (see Results). Not done: intervals that include the fitted models or year-to-year variation.
 - Point-in-time snapshots: not needed so far. The only revision seen is the newest IESO hour (assumption 5), which no model uses.
 - Station list: a check now fails the run if `config.ECCC_STATIONS` and the coverage output disagree (done). Not done: generating the list, because its folder names are chosen by hand.
