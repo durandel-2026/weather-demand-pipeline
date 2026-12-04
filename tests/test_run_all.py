@@ -13,7 +13,7 @@ def test_steps_have_unique_names_and_the_dependency_order_the_pipeline_needs():
     for before, after in [("ingest-eccc", "clean-data"), ("station-coverage", "check-stations"), ("station-coverage", "station-quality"), ("clean-data", "dbt"),
                           ("dbt", "zone-stations"), ("station-quality", "zone-stations"), ("zone-stations", "check-seed"),
                           ("check-seed", "dbt-zone-a"), ("dbt-zone-a", "station-compare"), ("dbt-zone-b", "station-compare"),
-                          ("dbt", "compare"), ("compare", "clock-compare"), ("clock-compare", "errors"), ("dbt", "rolling-origin"), ("rolling-origin", "rolling-no-shift"), ("rolling-no-shift", "rolling-intervals"), ("rolling-intervals", "retrain-window"), ("retrain-window", "manifest")]:
+                          ("dbt", "compare"), ("compare", "clock-compare"), ("clock-compare", "errors"), ("dbt", "rolling-origin"), ("rolling-origin", "rolling-no-shift"), ("rolling-no-shift", "rolling-intervals"), ("rolling-intervals", "retrain-window"), ("retrain-window", "manifest"), ("manifest", "check-readme")]:
         assert order[before] < order[after], f"{before} must come before {after}"
 
 

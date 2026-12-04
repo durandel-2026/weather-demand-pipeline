@@ -70,6 +70,7 @@ STEPS = (
     Step("rolling-intervals", (PY, "-m", "wdp.rolling_intervals"), "95% intervals on the yearly weather gains", "analysis"),
     Step("retrain-window", (PY, "-m", "wdp.retrain_window"), "retraining on all earlier years or the last 4 (exploratory)", "analysis"),
     Step("manifest", (PY, "-m", "wdp.manifest"), "record inputs (hashes), row counts and git commit for this run"),
+    Step("check-readme", (PY, "-m", "wdp.check_readme"), "fail if README figures differ from the latest results"),
 )
 
 
