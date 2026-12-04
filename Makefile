@@ -21,6 +21,8 @@ profile:
 # 5. Staging + hourly mart + tests
 dbt:
 	cd dbt_project && dbt build --profiles-dir .
+	cd dbt_project && dbt build --profiles-dir . --target zone_a --vars '{temperature_source: zone_a}'
+	cd dbt_project && dbt build --profiles-dir . --target zone_b --vars '{temperature_source: zone_b}'
 
 # 6. Polars vs SQL cross-check
 crosscheck:
@@ -33,6 +35,7 @@ analysis:
 	$(PY) -m wdp.errors
 	$(PY) -m wdp.level_shift
 	$(PY) -m wdp.raw_vs_clean
+	$(PY) -m wdp.station_compare
 
 test:
 	$(PY) -m pytest -q

@@ -19,3 +19,28 @@ seeds:
         tests: [not_null, unique]
       - name: holiday_name
         tests: [not_null]
+
+  - name: zone_station_weights
+    description: >
+      Which station stands for each IESO zone, and the zone's weight (share of the summed
+      10-zone demand over clean 2015-2022 hours). Two assignments: a = each zone's best station
+      by R-squared on training years, b = the same but zones that picked Toronto City take their
+      best station more than 60 km away. Copied from data/zone_station_assignment.csv, written
+      by python -m wdp.zone_stations (see README). Weights are rounded to 4 places.
+    config:
+      column_types:
+        assignment: varchar
+        zone: varchar
+        station_id: varchar
+        weight: double
+    columns:
+      - name: assignment
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['a', 'b']
+      - name: station_id
+        tests: [not_null]
+      - name: weight
+        tests: [not_null]

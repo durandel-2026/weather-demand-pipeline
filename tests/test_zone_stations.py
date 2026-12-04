@@ -43,3 +43,13 @@ def test_forced_spread_replaces_only_the_anchor_pick_in_non_toronto_zones():
     assert forced_spread_pick(ranked, "T", "southwest", coords, anchor="T") == "FAR"   # NEAR is within 60 km
     assert forced_spread_pick(ranked, "T", "toronto", coords, anchor="T") == "T"       # Toronto keeps its own
     assert forced_spread_pick(["FAR", "T"], "FAR", "ottawa", coords, anchor="T") == "FAR"  # not an anchor pick
+
+
+def test_paired_bootstrap_reports_zero_for_equal_errors_and_a_clear_gap_for_doubled_errors():
+    from wdp.station_compare import paired_rmse_difference
+    se = [float(i % 7 + 1) for i in range(700)]
+    days = [i // 24 for i in range(700)]
+    same = paired_rmse_difference(se, se, days, reps=200)
+    assert same["diff_rmse_mw"] == 0 and same["ci95_low"] == 0 and same["ci95_high"] == 0
+    worse = paired_rmse_difference(se, [4 * x for x in se], days, reps=200)   # RMSE exactly doubles
+    assert worse["diff_rmse_mw"] > 0 and worse["ci95_low"] > 0

@@ -7,11 +7,21 @@
 -- calendar column derives from it. (The column names say est_ for both clocks.)
 -- is_holiday: the EST calendar date is an Ontario statutory holiday (seed ontario_holidays).
 
+-- Temperature comes from var temperature_source: toronto (default) or zone_a / zone_b
+-- (the weighted series in zone_weighted_temp). Everything else in this model is identical.
 with weather as (
+{% if var('temperature_source') == 'toronto' %}
     select hour_start_utc, avg(temp_c) as temp_c
     from {{ ref('stg_weather') }}
     where station_id = '{{ var("primary_station") }}'
     group by 1
+{% elif var('temperature_source') in ['zone_a', 'zone_b'] %}
+    select hour_start_utc, temp_c
+    from {{ ref('zone_weighted_temp') }}
+    where assignment = '{{ var("temperature_source")[-1] }}'
+{% else %}
+    {{ exceptions.raise_compiler_error("temperature_source must be toronto, zone_a or zone_b") }}
+{% endif %}
 ),
 
 demand as (

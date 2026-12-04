@@ -17,3 +17,16 @@ weather_demand:
       threads: 4
       settings:
         TimeZone: UTC
+    # Mart with the weighted zone temperature (assignment a or b), each in its own warehouse.
+    zone_a:
+      type: duckdb
+      path: ../data/warehouse_zone_a.duckdb
+      threads: 4
+      settings:
+        TimeZone: UTC
+    zone_b:
+      type: duckdb
+      path: ../data/warehouse_zone_b.duckdb
+      threads: 4
+      settings:
+        TimeZone: UTC

@@ -15,6 +15,11 @@ vars:
   # Clock for est_hour / est_dow / est_month / est_date / is_holiday: fixed_est (UTC-5 all year,
   # IESO's clock) or toronto (America/Toronto, shifts with daylight saving).
   calendar_clock: fixed_est
+  # Temperature in the mart: toronto (one station, the default), zone_a or zone_b (weighted over
+  # the 10 IESO zones' stations, assignment a or b in seed zone_station_weights).
+  temperature_source: toronto
+  # An hour needs stations carrying at least this share of the zone weights to get a weighted temperature.
+  min_zone_weight: 0.9
 
 models:
   weather_demand:

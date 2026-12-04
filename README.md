@@ -2,7 +2,7 @@
 
 A validated data pipeline that joins Environment and Climate Change Canada (ECCC) weather from one Toronto station with IESO's province-wide Ontario hourly demand, quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
 
-> Status: ingest, clean, profile, dbt (27 of 27 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
+> Status: ingest, clean, profile, dbt (35 of 35 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
 
 ## The question
 
@@ -39,6 +39,8 @@ IESO CSV ─┘                                   └─ data/quarantine/*.parqu
 | 9. Raw vs cleaned weather | `python -m wdp.raw_vs_clean` | `src/wdp/raw_vs_clean.py` |
 | 10. Errors by year, season, time of day | `python -m wdp.errors` | `src/wdp/errors.py` |
 | 11. Does re-levelling for the level shift help? | `python -m wdp.level_shift` | `src/wdp/level_shift.py` |
+| 12. Choose a station per IESO zone (training years only) | `python -m wdp.zone_stations` | `src/wdp/zone_stations.py` |
+| 13. Toronto-only vs weighted multi-station temperature | `python -m wdp.station_compare` | `src/wdp/station_compare.py`, `dbt_project/models/marts/zone_weighted_temp.sql` |
 
 ## Run it
 
@@ -268,11 +270,36 @@ What to make of it, stated plainly:
 - Station choice used R-squared on each station's own available hours (about 69,000-70,000 hours per pair), not a common set of hours.
 - This ranks stations by how well they track one zone's demand beyond calendar effects. It says nothing about why.
 
+### Does a weighted multi-station temperature beat Toronto alone? (`python -m wdp.station_compare`)
+
+Three marts from the same dbt models, differing only in the temperature column (dbt var `temperature_source`): `toronto` (as before), `zone_a` and `zone_b` (assignments A and B above, zone-weighted; seed `zone_station_weights`, model `zone_weighted_temp`). The weighted temperature for an hour is the weight-averaged temperature over the stations present; a missing station is re-weighted among the others, and an hour is kept only if the stations present carry at least 90% of the weight (`min_zone_weight`, set before running). That 90% drops 324 hours for A and about 1,750 for B (stations with gaps: Welland-Pelham, Chatham Kent, Kingston), mostly 2015, 2018, 2020 and 2023 for B.
+
+To compare fairly, **every series is fitted and scored on the same hours**: those in all three marts, 94,682 hours (training and test alike), giving **25,864 test hours**. That is fewer than the 26,274 above, so the Toronto-only numbers below differ slightly from the main table (calendar baseline R-squared 0.383 here vs 0.379 there). The split, models and training years are unchanged. The station choice used only 2015-2022; the test years were not seen when stations were picked.
+
+| Model | Toronto only R-squared (RMSE) | Zone A (RMSE) | Zone B (RMSE) |
+|---|---|---|---|
+| Calendar baseline (no weather, same for all) | 0.383 (1,828) | same | same |
+| Calendar + weather | 0.717 (1,237) | 0.723 (1,225) | 0.722 (1,228) |
+| Calendar + month + weather | 0.770 (1,117) | 0.774 (1,108) | 0.774 (1,106) |
+| Calendar + week + weather | 0.775 (1,103) | 0.779 (1,093) | 0.780 (1,091) |
+
+How much of that could be chance? A paired bootstrap resampling whole test days (2,000 resamples, fixed seed) gives the RMSE difference with a 95% interval. For calendar + week + weather:
+- Zone A minus Toronto: **-9.9 MW** [-16.6, -3.0].
+- Zone B minus Toronto: -12.0 MW [-23.0, -0.6].
+- Zone B minus Zone A: -2.1 MW [-10.1, +5.8], so **A and B are not distinguishable**.
+For the other two weather models, A beats Toronto with an interval below zero in both; B's difference is of similar size but its interval includes zero (calendar + weather: -9.3 [-22.5, +5.1]; calendar + month + weather: -11.5 [-22.7, +0.4]). So A is the firmer result, and B's gain over Toronto is only clear for one of the three models.
+
+What this says, plainly:
+- **The gain is real but small.** A weighted temperature lowers test RMSE by about 10 MW out of about 1,100 (under 1%) and raises R-squared by about 0.004-0.006. Toronto's temperature already carries most of what a province-wide temperature can add. It does not change the main conclusion (weather explains a lot beyond calendar and season).
+- **A and B perform alike**, so the heavy use of Toronto City in A is not hurting; forcing stations apart did not help either. Neither choice can be called better on these data.
+- Only one test period is available, and the weights and station picks come from the same 2015-2022 years the models train on, so this does not show the picks would hold in other years.
+- This test shows the weighted series fits a little better; it cannot show why.
+
 ## Limitations
 
 - Explanatory power, not causation. These scores say how well a model fits unseen years, not why demand moves.
 - Season is separated by month, and checked with week of year (see Results). Both are stand-ins: daylight hours, the school year and industrial schedules change within a week or month too, so a small part of the weather gain may still be seasonal. The month and calendar effects are added together, not allowed to interact.
-- One city's weather stands in for a whole province. Demand is province-wide (`ontario_demand_mw`), but temperature comes from one Toronto station, so weather elsewhere in Ontario is not measured. Whether Toronto is representative of the rest of the province has not been tested here.
+- The main results use one city's weather for a whole province. Demand is province-wide (`ontario_demand_mw`) and the main tables use one Toronto station. A zone-weighted multi-station temperature was tested (see above) and lowered test RMSE by only about 10 MW (under 1%), so Toronto is a good stand-in here, but the zone-to-station mapping is data-driven, not verified against IESO's own zone boundaries.
 - One station (Toronto City). 304 of 96,432 hours (0.3%) have no clean temperature and are not in the model.
 - Holidays are the 9 statutory Ontario holidays on their actual dates. Civic Holiday, Easter Monday and weekend substitute days are not flagged, and nearby "bridge" days are not either.
 - 2020 (the pandemic) stays in the training years and is not treated specially.
@@ -283,5 +310,5 @@ What to make of it, stated plainly:
 
 - Season by daylight hours or an annual smooth curve instead of week of year (week of year is done: the weather gain beyond season fell from +0.178 to +0.164).
 - Level shift: decided. It is kept as a stated limitation (see Limitations), not corrected in the model.
-- Try a second Toronto station or a Toronto-area average.
+- Weighted multi-station temperature: done (see Results). Not tried: more than a single temperature per zone (for example humidity or wind), or other weights such as population.
 - Optional: point-in-time snapshots, only if profiling shows revisions.
