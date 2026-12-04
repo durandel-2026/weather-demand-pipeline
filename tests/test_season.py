@@ -128,3 +128,26 @@ def test_season_weather_unseen_cell_is_an_error():
     model = fit_season_weather_model(df)
     with pytest.raises(ValueError, match="not seen in training"):
         predict_season_weather_model(model, df.head(1).with_columns(pl.lit(23).alias("est_hour")))
+
+
+def test_week_season_is_exact_and_matches_month_when_the_season_column_is_the_same():
+    df = synthetic().with_columns(pl.col("est_month").alias("est_week"))  # same grouping, new column name
+    by_week = predict_season_baseline(fit_season_baseline(df, "est_week"), df)["pred"].to_list()
+    by_month = predict_season_baseline(fit_season_baseline(df), df)["pred"].to_list()
+    assert by_week == pytest.approx(by_month, abs=1e-9)
+
+
+def test_finer_season_captures_a_week_pattern_a_month_cannot():
+    # Two weeks per month; the second week is always 100 MW higher than the first.
+    halves = [synthetic().with_columns((pl.col("est_month") * 2 + k).alias("est_week"),
+                                       (pl.col("ontario_demand_mw") + 100 * k).alias("ontario_demand_mw"))
+              for k in (0, 1)]
+    df = pl.concat(halves)
+    err = lambda col: (predict_season_baseline(fit_season_baseline(df, col), df)["pred"] - df["ontario_demand_mw"]).abs().max()
+    assert err("est_week") < 1e-6
+    assert err("est_month") == pytest.approx(50, abs=1e-6)  # the month averages the two weeks: off by 50 each way
+
+
+def test_missing_season_column_is_a_clear_error():
+    with pytest.raises(ValueError, match="est_week is missing"):
+        fit_season_baseline(synthetic(), "est_week")

@@ -1,4 +1,4 @@
-"""Calendar baseline, + month, + weather, + month and weather, on the same test hours.
+"""Calendar baseline, + month, + weather, + month and weather (and the same with week of year).
 
 Run: python -m wdp.compare      (after `dbt build`)
 Fits each on the training years (2015-2022), scores each on the test years (2023-2025),
@@ -36,8 +36,18 @@ def score_all_models(mart) -> dict:
     sw_score = score(sw[TARGET], sw["pred"])
     sw_score["heat_mw_per_degree"] = sw_model["heat_mw_per_degree"]
     sw_score["cool_mw_per_degree"] = sw_model["cool_mw_per_degree"]
+
+    # Finer season: week of year (52 values) instead of month (12 values).
+    week = predict_season_baseline(fit_season_baseline(train, "est_week"), test)
+    week_score = score(week[TARGET], week["pred"])
+    ww_model = fit_season_weather_model(train, "est_week")
+    ww = predict_season_weather_model(ww_model, test)
+    ww_score = score(ww[TARGET], ww["pred"])
+    ww_score["heat_mw_per_degree"] = ww_model["heat_mw_per_degree"]
+    ww_score["cool_mw_per_degree"] = ww_model["cool_mw_per_degree"]
     return {"test_rows": test.height, "base": base_score, "season": season_score,
-            "weather": w_score, "season_weather": sw_score}
+            "weather": w_score, "season_weather": sw_score,
+            "week": week_score, "week_weather": ww_score}
 
 
 def main() -> None:
@@ -59,6 +69,12 @@ def main() -> None:
     print(f"baseline + month  : RMSE {season_score['rmse_mw']:,.0f} MW | MAE {season_score['mae_mw']:,.0f} MW | R2 {season_score['r2']:.3f}")
     print(f"baseline + weather: RMSE {w_score['rmse_mw']:,.0f} MW | MAE {w_score['mae_mw']:,.0f} MW | R2 {w_score['r2']:.3f}")
     print(f"base + month + wx : RMSE {sw_score['rmse_mw']:,.0f} MW | MAE {sw_score['mae_mw']:,.0f} MW | R2 {sw_score['r2']:.3f}")
+    week_score, ww_score = r["week"], r["week_weather"]
+    print(f"baseline + week   : RMSE {week_score['rmse_mw']:,.0f} MW | MAE {week_score['mae_mw']:,.0f} MW | R2 {week_score['r2']:.3f}")
+    print(f"base + week + wx  : RMSE {ww_score['rmse_mw']:,.0f} MW | MAE {ww_score['mae_mw']:,.0f} MW | R2 {ww_score['r2']:.3f}")
+    print(f"weather beyond week     : R2 {ww_score['r2'] - week_score['r2']:+.3f} | RMSE -{week_score['rmse_mw'] - ww_score['rmse_mw']:,.0f} MW "
+          f"({100 * (week_score['rmse_mw'] - ww_score['rmse_mw']) / week_score['rmse_mw']:.1f}%) | "
+          f"slopes +{ww_score['heat_mw_per_degree']:,.1f} / +{ww_score['cool_mw_per_degree']:,.1f} MW per degree C")
     print(f"weather beyond calendar : R2 {gain['r2_points']:+.3f}")
     print(f"month beyond calendar   : R2 {season_score['r2'] - base_score['r2']:+.3f}")
     print(f"weather beyond month    : R2 {gain_beyond_season['r2_points']:+.3f} | RMSE -{gain_beyond_season['rmse_mw']:,.0f} MW ({gain_beyond_season['rmse_pct']:.1f}%)")
@@ -71,7 +87,8 @@ def main() -> None:
     results = json.loads(path.read_text()) if path.exists() else {}
     results.update({"calendar_baseline": base_score, "calendar_plus_month": season_score,
                     "calendar_plus_weather": w_score, "gain": gain,
-                    "calendar_plus_month_plus_weather": sw_score, "gain_beyond_season": gain_beyond_season})
+                    "calendar_plus_month_plus_weather": sw_score, "gain_beyond_season": gain_beyond_season,
+                    "calendar_plus_week": week_score, "calendar_plus_week_plus_weather": ww_score})
     path.write_text(json.dumps(results, indent=2))
     print(f"wrote {path.name}")
 

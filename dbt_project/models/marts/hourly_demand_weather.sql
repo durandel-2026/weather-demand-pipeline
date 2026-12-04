@@ -37,6 +37,7 @@ select
     extract(hour from d.est_ts) as est_hour,
     dayofweek(d.est_ts) as est_dow,
     extract(month from d.est_ts) as est_month,
+    least((dayofyear(d.est_ts) - 1) // 7 + 1, 52) as est_week,  -- days 1-7 = week 1; day 365/366 folded into 52
     cast(d.est_ts as date) as est_date,
     h.holiday_date is not null as is_holiday
 from demand d

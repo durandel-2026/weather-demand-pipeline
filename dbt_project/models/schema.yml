@@ -28,5 +28,7 @@ models:
         tests: [not_null]
       - name: est_month
         tests: [not_null]
+      - name: est_week
+        tests: [not_null]
       - name: est_date
         tests: [not_null]

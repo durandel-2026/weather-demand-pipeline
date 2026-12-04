@@ -2,7 +2,7 @@
 
 A validated data pipeline that joins Environment and Climate Change Canada (ECCC) weather from one Toronto station with IESO's province-wide Ontario hourly demand, quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
 
-> Status: ingest, clean, profile, dbt (26 of 26 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
+> Status: ingest, clean, profile, dbt (27 of 27 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned) has run; see Results. See "Assumptions to verify".
 
 ## The question
 
@@ -98,6 +98,7 @@ The final table is `hourly_demand_weather` (dbt mart, 96,127 rows, one per UTC h
 | `est_hour` | integer | 0 to 23 | Hour of day when the demand hour starts, in fixed EST (UTC-5). 0 means 00:00-01:00. |
 | `est_dow` | integer | 0 to 6 | Day of week on the EST calendar. Sunday = 0, Saturday = 6. |
 | `est_month` | integer | 1 to 12 | Month on the EST calendar. Used as the season in the month models. |
+| `est_week` | integer | 1 to 52 | Week of year on the EST calendar: days 1-7 are week 1, days 8-14 week 2, and so on. Day 365 and 366 are folded into week 52. A finer season than the month. |
 | `est_date` | date | | Calendar date on the EST clock. The date that `is_holiday` is looked up on. |
 | `is_holiday` | true/false | | The EST date is one of the 9 Ontario statutory holidays in the `ontario_holidays` seed. |
 
@@ -131,6 +132,8 @@ How the test is set up: the model learns from 2015-2022 and is scored on 2023-20
 | Calendar + month (season, no weather) | 26,274 | 1,487 | 1,112 | 0.593 |
 | Calendar + weather (heating and cooling degrees) | 26,274 | 1,238 | 1,011 | 0.718 |
 | **Calendar + month + weather** | 26,274 | 1,116 | 906 | 0.771 |
+| Calendar + week of year (finer season, no weather) | 26,274 | 1,451 | 1,090 | 0.612 |
+| Calendar + week of year + weather | 26,274 | 1,102 | 895 | 0.776 |
 
 Run with `python -m wdp.compare` (all models, same test hours) after `dbt build`. Calendar baseline: the average demand for each weekday, hour and holiday combination in the training years. No combination in the test years was missing from training.
 
@@ -146,6 +149,8 @@ Reading the baseline:
 The first weather model's slopes (without month) are +145 MW per degree C below 18 C and +576 MW per degree C above 18 C. They have the expected signs (colder or hotter than mild means more demand) and say that, in these years, each degree of heat goes with about four times the demand of each degree of cold. These describe how demand and temperature move together. They do not show that temperature causes the demand.
 
 Check on the fit: for both weather models, on the training data the leftover errors are uncorrelated with both weather inputs (about 1e-16) and nudging either slope in either direction makes the training error worse, so the slopes are the least-squares answer.
+
+**Is the weather gain just a finer-season effect?** Month is coarse, so some of the weather gain beyond month could still be seasonal. To test that, the month effect was replaced with a week-of-year effect (52 values, `est_week` in the mart, same models). Week alone raises R-squared from 0.379 to 0.612 (month: 0.593). Adding weather on top raises it to 0.776 (+0.164, RMSE 1,451 to 1,102 MW, -24.1%). The weather gain beyond season was +0.178 with month and is +0.164 with week, so about 92% of it survives a season with four times as many values. The fitted slopes beyond week are +119.7 MW per heating degree C and +472.6 MW per cooling degree C (beyond month: +121.9 and +486.4). Week shows the weather result does not depend much on how coarse the season is. It does not remove all seasonal confounding (daylight hours and the school calendar still vary within a week), and it describes the 2023-2025 fit only, not a cause.
 
 **Does cleaning change the answer?** No, not measurably. The cleaning step removed 10 of 96,138 weather rows (all with no temperature) and nothing else. `python -m wdp.raw_vs_clean` runs the same models on cleaned weather and on every downloaded row with no rules applied, reading a missing temperature as 0 C, which is the naive handling:
 
@@ -170,7 +175,7 @@ Fixed EST is slightly better on RMSE and R-squared in all four models (by 6 to 1
 ## Limitations
 
 - Explanatory power, not causation. These scores say how well a model fits unseen years, not why demand moves.
-- Season is separated only by month. Month is a coarse stand-in: daylight hours, the school year and industrial schedules change within a month too, so part of the +0.178 weather gain beyond month may still be seasonal. The month and calendar effects are added together, not allowed to interact.
+- Season is separated by month, and checked with week of year (see Results). Both are stand-ins: daylight hours, the school year and industrial schedules change within a week or month too, so a small part of the weather gain may still be seasonal. The month and calendar effects are added together, not allowed to interact.
 - One city's weather stands in for a whole province. Demand is province-wide (`ontario_demand_mw`), but temperature comes from one Toronto station, so weather elsewhere in Ontario is not measured. Whether Toronto is representative of the rest of the province has not been tested here.
 - One station (Toronto City). 304 of 96,432 hours (0.3%) have no clean temperature and are not in the model.
 - Holidays are the 9 statutory Ontario holidays on their actual dates. Civic Holiday, Easter Monday and weekend substitute days are not flagged, and nearby "bridge" days are not either.
@@ -180,7 +185,7 @@ Fixed EST is slightly better on RMSE and R-squared in all four models (by 6 to 1
 
 ## Next steps
 
-- Finer season: use day of year or daylight hours instead of month and see how much of the +0.178 remains.
+- Season by daylight hours or an annual smooth curve instead of week of year (week of year is done: the weather gain beyond season fell from +0.178 to +0.164).
 - Check the level shift: compare errors by test year (2023, 2024, 2025).
 - Try a second Toronto station or a Toronto-area average.
 - Optional: point-in-time snapshots, only if profiling shows revisions.
