@@ -156,6 +156,17 @@ Check on the fit: for both weather models, on the training data the leftover err
 
 The difference is R-squared -0.0001 and RMSE +0.1 MW. The 10 extra hours are all in the training years, so the test hours are identical. A pipeline that just drops rows with no temperature gets exactly the cleaned result. The reason the effect is so small is that ECCC's data for this station was already clean: no sentinel values, out-of-range temperatures or duplicates occurred, and only 0.01% of rows were unusable. This says nothing about other stations or other years. The raw path computes its calendar columns in Python, and the script first checks they equal the dbt mart's columns on all 96,127 rows.
 
+**Which clock for the calendar: fixed EST or Toronto local time?** Fixed EST, kept as the default. `python -m wdp.clock_compare` builds the mart once per `calendar_clock` setting (same 96,127 hours) and scores all four models on the same 26,274 test hours:
+
+| Model | Fixed EST: RMSE (MW) / R-squared | Toronto local: RMSE (MW) / R-squared |
+|---|---|---|
+| Calendar baseline | 1,836 / 0.379 | 1,842 / 0.375 |
+| + month | 1,487 / 0.593 | 1,494 / 0.589 |
+| + weather | 1,238 / 0.718 | 1,249 / 0.713 |
+| + month + weather | 1,116 / 0.771 | 1,127 / 0.766 |
+
+Fixed EST is slightly better on RMSE and R-squared in all four models (by 6 to 11 MW). Mean absolute error is mixed: Toronto local is 3 MW better for the weather model and 1 to 7 MW worse for the other three. The gap is small, so this is a tie-breaker and not a finding. The two clocks only differ during daylight saving (about March to November), so a small gap is expected. The script rebuilds the default clock when it finishes.
+
 ## Limitations
 
 - Explanatory power, not causation. These scores say how well a model fits unseen years, not why demand moves.

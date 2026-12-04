@@ -14,8 +14,9 @@ from .split import time_split
 from .weather_model import fit_weather_model, predict_weather_model
 
 
-def main() -> None:
-    train, test = time_split(load_mart())
+def score_all_models(mart) -> dict:
+    """Fit the four models on the training years of `mart`, score them on the test years."""
+    train, test = time_split(mart)
 
     base = predict_calendar_baseline(fit_calendar_baseline(train), test)
     base_score = score(base[TARGET], base["pred"])
@@ -35,6 +36,13 @@ def main() -> None:
     sw_score = score(sw[TARGET], sw["pred"])
     sw_score["heat_mw_per_degree"] = sw_model["heat_mw_per_degree"]
     sw_score["cool_mw_per_degree"] = sw_model["cool_mw_per_degree"]
+    return {"test_rows": test.height, "base": base_score, "season": season_score,
+            "weather": w_score, "season_weather": sw_score}
+
+
+def main() -> None:
+    r = score_all_models(load_mart())
+    base_score, season_score, w_score, sw_score = r["base"], r["season"], r["weather"], r["season_weather"]
 
     gain = {
         "r2_points": w_score["r2"] - base_score["r2"],
@@ -46,7 +54,7 @@ def main() -> None:
         "rmse_mw": season_score["rmse_mw"] - sw_score["rmse_mw"],
         "rmse_pct": 100 * (season_score["rmse_mw"] - sw_score["rmse_mw"]) / season_score["rmse_mw"],
     }
-    print(f"test hours: {test.height:,} | same rows for every model")
+    print(f"test hours: {r['test_rows']:,} | same rows for every model")
     print(f"calendar baseline : RMSE {base_score['rmse_mw']:,.0f} MW | MAE {base_score['mae_mw']:,.0f} MW | R2 {base_score['r2']:.3f}")
     print(f"baseline + month  : RMSE {season_score['rmse_mw']:,.0f} MW | MAE {season_score['mae_mw']:,.0f} MW | R2 {season_score['r2']:.3f}")
     print(f"baseline + weather: RMSE {w_score['rmse_mw']:,.0f} MW | MAE {w_score['mae_mw']:,.0f} MW | R2 {w_score['r2']:.3f}")
@@ -54,8 +62,8 @@ def main() -> None:
     print(f"weather beyond calendar : R2 {gain['r2_points']:+.3f}")
     print(f"month beyond calendar   : R2 {season_score['r2'] - base_score['r2']:+.3f}")
     print(f"weather beyond month    : R2 {gain_beyond_season['r2_points']:+.3f} | RMSE -{gain_beyond_season['rmse_mw']:,.0f} MW ({gain_beyond_season['rmse_pct']:.1f}%)")
-    print(f"fitted without month: +{wm['heat_mw_per_degree']:,.1f} MW per heating degree C | "
-          f"+{wm['cool_mw_per_degree']:,.1f} MW per cooling degree C (base 18 C)")
+    print(f"fitted without month: +{w_score['heat_mw_per_degree']:,.1f} MW per heating degree C | "
+          f"+{w_score['cool_mw_per_degree']:,.1f} MW per cooling degree C (base 18 C)")
     print(f"fitted with month   : +{sw_score['heat_mw_per_degree']:,.1f} MW per heating degree C | "
           f"+{sw_score['cool_mw_per_degree']:,.1f} MW per cooling degree C")
 
