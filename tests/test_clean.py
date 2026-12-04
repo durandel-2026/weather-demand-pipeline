@@ -141,3 +141,18 @@ def test_pub_demand_kept_when_no_yearly_file_for_its_year(tmp_path):
     latest = _ieso_file(tmp_path, "PUB_Demand__20261203T000000Z.csv", 2026)
     other = _ieso_file(tmp_path, "PUB_Demand_2025__20261203T000000Z.csv", 2025)
     assert drop_latest_file_if_year_file_present([latest, other]) == [latest, other]
+
+
+def test_every_input_row_is_in_clean_or_quarantine():
+    clean, quar = clean_weather(weather_frame())
+    assert clean.height + quar.height == weather_frame().height
+
+
+def test_reconciliation_check_raises_when_a_row_goes_missing():
+    from wdp.clean import check_rows_reconcile
+    clean, quar = clean_weather(weather_frame())
+    check_rows_reconcile("weather", weather_frame().height, clean, quar)  # fine
+    with pytest.raises(RuntimeError, match="7 rows in but"):
+        check_rows_reconcile("weather", 7, clean.head(clean.height - 1), quar)
+    with pytest.raises(RuntimeError):
+        check_rows_reconcile("weather", 7, pl.concat([clean, clean]), quar)

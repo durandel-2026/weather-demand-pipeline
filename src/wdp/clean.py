@@ -123,7 +123,16 @@ def _flag_duplicates(df: pl.DataFrame, keys: list) -> pl.DataFrame:
     )
 
 
+def check_rows_reconcile(name: str, rows_in: int, clean: pl.DataFrame, quarantine: pl.DataFrame) -> None:
+    """Every input row must end up in exactly one of clean or quarantine. A mismatch means a row was
+    lost or duplicated (for example by a join), so stop instead of writing files that look fine."""
+    if clean.height + quarantine.height != rows_in:
+        raise RuntimeError(f"{name}: {rows_in:,} rows in but {clean.height:,} clean + "
+                           f"{quarantine.height:,} quarantined = {clean.height + quarantine.height:,}")
+
+
 def clean_weather(df: pl.DataFrame):
+    rows_in = df.height
     t = pl.col("temp_c")
     reason = (
         pl.when(pl.col("utc_ts").is_null()).then(pl.lit(rules.NULL_TIMESTAMP))
@@ -137,10 +146,12 @@ def clean_weather(df: pl.DataFrame):
     df = _flag_duplicates(df, ["station_id", "utc_ts"])
     clean = df.filter(pl.col("reject_reason").is_null()).drop("_i", "reject_reason")
     quarantine = df.filter(pl.col("reject_reason").is_not_null()).drop("_i")
+    check_rows_reconcile("weather", rows_in, clean, quarantine)
     return clean, quarantine
 
 
 def clean_demand(df: pl.DataFrame):
+    rows_in = df.height
     d = pl.col("ontario_demand_mw")
     reason = (
         # A reason set by the parser (e.g. SHORT_ROW) wins: it is the most specific.
@@ -156,6 +167,7 @@ def clean_demand(df: pl.DataFrame):
     df = _flag_duplicates(df, ["hour_start_utc"])
     clean = df.filter(pl.col("reject_reason").is_null()).drop("_i", "reject_reason")
     quarantine = df.filter(pl.col("reject_reason").is_not_null()).drop("_i")
+    check_rows_reconcile("demand", rows_in, clean, quarantine)
     return clean, quarantine
 
 
@@ -163,6 +175,7 @@ def clean_zonal(zonal: pl.DataFrame, demand: pl.DataFrame):
     """Zonal rows -> (clean, quarantine). `demand` is the CLEAN Ontario-wide demand (hour_start_utc,
     ontario_demand_mw); it is the reference the zones must add up to, because the zonal files' own
     Ontario Demand column disagrees with it on 22 hours."""
+    rows_in = zonal.height
     zones = [z.lower() for z in ZONES]
     ref = demand.select("hour_start_utc", pl.col("ontario_demand_mw").alias("reference_mw"))
     df = zonal.join(ref, on="hour_start_utc", how="left").with_columns(
@@ -178,6 +191,7 @@ def clean_zonal(zonal: pl.DataFrame, demand: pl.DataFrame):
     df = _flag_duplicates(df, ["hour_start_utc"])
     clean = df.filter(pl.col("reject_reason").is_null()).drop("_i", "reject_reason")
     quarantine = df.filter(pl.col("reject_reason").is_not_null()).drop("_i")
+    check_rows_reconcile("zonal", rows_in, clean, quarantine)
     return clean, quarantine
 
 
