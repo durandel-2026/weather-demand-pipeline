@@ -18,6 +18,9 @@ Two assignments are produced, both fixed before running and both from training y
      takes its best station more than FAR_FROM_TORONTO_KM from Toronto City. This tests whether the
      many Toronto City picks in A are real or a quirk of the ranking. Written to
      data/zone_station_assignment.csv with the zone's share of 2015-2022 demand (the weights).
+It also writes the dbt seed dbt_project/seeds/zone_station_weights.csv from the same assignment, so the
+seed is generated and not copied by hand (`make check-seed` fails if the regenerated seed differs from the
+committed one, i.e. the picks changed and the change must be reviewed and committed).
 Run: python -m wdp.zone_stations     (after `python -m wdp.clean` and `dbt build`)
 """
 import csv
@@ -47,6 +50,16 @@ def forced_spread_pick(ranked_ids: list, a_pick: str, zone: str, coords: dict, a
     if zone == "toronto" or a_pick != anchor:
         return a_pick
     return next(sid for sid in ranked_ids if km_between(*coords[sid], *coords[anchor]) > FAR_FROM_TORONTO_KM)
+
+
+def write_seed(assign: list, path) -> None:
+    """The dbt seed: one row per assignment (a, b) and zone, with the station and the zone's weight."""
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["assignment", "zone", "station_id", "weight"])
+        for a in ("a", "b"):
+            for r in assign:
+                w.writerow([a, r["zone"], r[f"{a}_station"], r["share"]])
 
 
 def base_temp_c() -> float:
@@ -144,8 +157,9 @@ def main() -> None:
         w = csv.DictWriter(f, fieldnames=list(assign[0]))
         w.writeheader()
         w.writerows(assign)
+    write_seed(assign, config.ROOT / "dbt_project" / "seeds" / "zone_station_weights.csv")
     print(pl.DataFrame(assign))
-    print("wrote data/zone_station_ranking.csv and data/zone_station_assignment.csv")
+    print("wrote data/zone_station_ranking.csv, data/zone_station_assignment.csv and dbt_project/seeds/zone_station_weights.csv")
 
 
 if __name__ == "__main__":

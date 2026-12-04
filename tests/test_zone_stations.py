@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import polars as pl
+import pytest
 
 from wdp.zone_stations import rank_stations
 
@@ -53,3 +54,16 @@ def test_paired_bootstrap_reports_zero_for_equal_errors_and_a_clear_gap_for_doub
     assert same["diff_rmse_mw"] == 0 and same["ci95_low"] == 0 and same["ci95_high"] == 0
     worse = paired_rmse_difference(se, [4 * x for x in se], days, reps=200)   # RMSE exactly doubles
     assert worse["diff_rmse_mw"] > 0 and worse["ci95_low"] > 0
+
+
+def test_write_seed_gives_a_and_b_rows_for_every_zone(tmp_path):
+    import csv
+    from wdp.zone_stations import write_seed
+    assign = [{"zone": "toronto", "share": 0.6, "a_station": "T", "b_station": "T"},
+              {"zone": "west", "share": 0.4, "a_station": "T", "b_station": "FAR"}]
+    path = tmp_path / "seed.csv"
+    write_seed(assign, path)
+    rows = list(csv.DictReader(open(path, encoding="utf-8")))
+    assert [(r["assignment"], r["zone"], r["station_id"]) for r in rows] == [
+        ("a", "toronto", "T"), ("a", "west", "T"), ("b", "toronto", "T"), ("b", "west", "FAR")]
+    assert sum(float(r["weight"]) for r in rows if r["assignment"] == "a") == pytest.approx(1.0)

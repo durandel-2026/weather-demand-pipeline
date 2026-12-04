@@ -71,6 +71,10 @@ make test       # unit tests first
 make all
 ```
 
+`make all` runs, in order: `ingest` (all 40 ECCC stations, Ontario-wide demand and the 10 zonal files; about 4 GB), `station-coverage`, `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zones`, `crosscheck`, `analysis`.
+
+`make` is not installed on the Windows machine this was developed on, so the Makefile itself has never been executed here. On 2026-12-04 every step after `ingest` and `station-coverage` was run by hand in that order and passed, and the stored results reproduced (differences of about 1e-13, from floating-point order). `ingest` and `station-coverage` were not re-run in that check, so they are the part not tested as a chain.
+
 ## Sources
 
 | Source | Access | Notes |
