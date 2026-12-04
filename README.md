@@ -2,7 +2,7 @@
 
 A validated data pipeline that joins Environment and Climate Change Canada (ECCC) hourly weather with IESO's province-wide Ontario hourly demand (2015-2025), quarantines bad rows with reasons, and measures how much weather explains demand beyond calendar effects.
 
-> Status: ingest, clean, profile, dbt (40 of 40 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026). The analysis (calendar baseline, weather model, raw vs cleaned, multi-station) has run; see Results. See "Assumptions to verify".
+> Status: ingest, clean, profile, dbt (40 of 40 checks pass) and the Polars-vs-SQL cross-check have run against real data (ECCC 2015-2025, IESO 2015-2026; 2026 demand is not modelled). The analysis (calendar baseline, weather model, raw vs cleaned, multi-station) has run; see Results. See "Assumptions to verify".
 
 ## Result in brief
 
@@ -75,7 +75,7 @@ make test       # unit tests first
 make all
 ```
 
-**Dependencies.** `pyproject.toml` declares each direct dependency with a range (the major versions this project was run with; PyYAML is now declared, it was only arriving through dbt). `requirements.lock` lists the exact versions of everything installed when the results in this README were produced (`pip install -r requirements.lock`, then `pip install --no-deps -e .`). Checked on 2026-12-04 in a fresh virtual environment on Windows: the lock installs, `pip check` reports no broken requirements, dbt imports, and the 86 unit tests pass. Not checked: other operating systems, or the full pipeline from the fresh environment (only the unit tests were run). GitHub Actions still installs from `pyproject.toml` (newest versions inside the ranges), so it also tells us if a new release breaks the tests.
+**Dependencies.** `pyproject.toml` declares each direct dependency with a range (the major versions this project was run with; PyYAML is now declared, it was only arriving through dbt). `requirements.lock` lists the exact versions of everything installed when the results in this README were produced (`pip install -r requirements.lock`, then `pip install --no-deps -e .`). Checked on 2026-12-04 in a fresh virtual environment on Windows: the lock installs, `pip check` reports no broken requirements, dbt imports, and the unit tests passed (86 then; the suite has 107 now). Not checked: other operating systems, or the full pipeline from the fresh environment (only the unit tests were run). GitHub Actions still installs from `pyproject.toml` (newest versions inside the ranges), so it also tells us if a new release breaks the tests.
 
 The steps are defined once, in `src/wdp/run_all.py`, and run in order with plain Python, so `make` is optional: `python -m wdp.run_all` (everything), `--list` (the steps), `--skip-network` (everything except the downloads), `--from clean-data`, `--only analysis,crosscheck`, `--dry-run`. It stops at the first failing step. The Makefile targets just call it. The order is: `ingest-eccc` and `ingest-ieso` (all 40 ECCC stations about 4 GB, Ontario-wide demand, the 10 zonal files), `station-coverage`, `check-stations` (fails if `config.ECCC_STATIONS` differs from the coverage output), `clean-data`, `profile`, `dbt`, `station-quality`, `zone-stations` (regenerates the dbt seed `zone_station_weights.csv`), `check-seed` (fails if the regenerated seed differs from the committed one, meaning the station picks changed and need review), `dbt-zone-a`, `dbt-zone-b`, `crosscheck`, the eleven analysis modules, then `manifest`. The last step writes `data/run_manifest.json`: the git commit (and any uncommitted files), package versions, the size and SHA-256 of every raw file the cleaning step read (newest pull of each), rows per stage (clean, quarantine, and hours in each dbt mart), and the hash of the seed and of `model_results.json`. It lets a result be traced to the exact inputs; it is not a lock, and nothing yet compares one manifest with another.
 
@@ -87,7 +87,7 @@ Every check below was run on 2026-12-04. The first four run anywhere; the rest n
 
 | What it checks | How to run it | Passing looks like |
 |---|---|---|
-| The code's own logic (cleaning rules, time conversion, models, bootstrap, runner order) | `python -m pytest -q` | 97 passed. GitHub Actions runs this on every push. |
+| The code's own logic (cleaning rules, time conversion, models, bootstrap, runner order) | `python -m pytest -q` | All pass (107 on 2026-12-04). GitHub Actions runs this on every push. |
 | The dbt SQL and its tests on well-formed data | `python -m wdp.ci_fixture`, then in `dbt_project/`: `dbt build --profiles-dir . --target ci --select +hourly_demand_weather --indirect-selection cautious --vars "{clean_dir: ../data/ci_fixture, weather_file: ../data/ci_fixture/weather.parquet}"` | 32 checks pass. This is the second CI job. The data is synthetic, so it checks the SQL, not any number in this README. |
 | The environment | `pip install -r requirements.lock`, then `pip install --no-deps -e .`, then `pip check` | "No broken requirements found". |
 | The whole pipeline, from a clean checkout | clone the repo, build the environment above, put the raw files in `data/raw/`, then `python -m wdp.run_all --skip-network` (run `python -m wdp.run_all --only station-coverage` first, which is a short download) | Every step exits 0 (21 steps in about 3 minutes when this was run on 2026-12-04; the runner has since gained `check-readme`). |
@@ -119,7 +119,7 @@ Everything under `data/` is git-ignored (so are the `.duckdb` files). The reposi
 - **Backup.** The raw folder is the one thing that is not reproducible, and it is not backed up by git. It lives on one laptop. If the raw files are lost, the code can re-download current data, but the project would lose the exact inputs behind the published numbers, and only the manifest's hashes would show they had changed.
 - **Dropped on purpose.** The per-row demand and weather data is not committed because of its size and because it is public data that can be re-fetched. The project's own outputs worth keeping (`zone_station_weights.csv`) are small and are committed.
 
-**dbt in CI (2026-12-04).** The second GitHub Actions job (`dbt-fixture`) runs `python -m wdp.ci_fixture` and then `dbt build` for the Toronto mart on that output, target `ci`. The fixture is **synthetic**: a formula (no randomness) for temperature and demand at the Toronto station for every hour of 2015-2025, labelled `SYNTHETIC` in its columns and written to `data/ci_fixture/`, never to `data/clean`. It exists so the SQL and its 32 checks (calendar anchors, holidays, joins, ranges, uniqueness) run on every push without the real data. It says nothing about the real data or any number in this README. The zone-weighted models are not built in CI (they need the 35 other stations). Checked locally with the same commands: all 32 checks pass, the mart has all 96,432 hours, and a copy of the fixture with one demand value set to 99,999 MW fails the build (`assert_demand_in_range`). Not checked: the job on GitHub itself, which needs a push.
+**dbt in CI (2026-12-04).** The second GitHub Actions job (`dbt-fixture`) runs `python -m wdp.ci_fixture` and then `dbt build` for the Toronto mart on that output, target `ci`. The fixture is **synthetic**: a formula (no randomness) for temperature and demand at the Toronto station for every hour of 2015-2025, labelled `SYNTHETIC` in its columns and written to `data/ci_fixture/`, never to `data/clean`. It exists so the SQL and its 32 checks (calendar anchors, holidays, joins, ranges, uniqueness) run on every push without the real data. It says nothing about the real data or any number in this README. The zone-weighted models are not built in CI (they need the other stations picked for the zones: 6 distinct stations in assignment A and 8 in B, while the fixture holds Toronto City only). Checked locally with the same commands: all 32 checks pass, the mart has all 96,432 hours, and a copy of the fixture with one demand value set to 99,999 MW fails the build (`assert_demand_in_range`). Not checked: the job on GitHub itself, which needs a push.
 
 ## Sources
 
@@ -139,7 +139,7 @@ Status after the first real pull (2026-12-02: ECCC 2015-2025, IESO yearly files 
 3. **Confirmed.** Yearly files are `PUB_Demand_{year}.csv`, 2002 to the current year, per the directory listing. `PUB_Demand.csv` is byte-identical to the current year's file. The listing also has versioned copies (`PUB_Demand_{year}_v{n}.csv`, e.g. `_v396`), which suggests IESO republishes files. See 5.
 4. **Open, with a lead.** ECCC flag meanings are still undocumented on the pages I checked. In 2015-2025 `TEMP_FLAG` is null in 96,129 rows and `"M"` in 9, and all 9 `"M"` rows have no `TEMP`, so "M" probably means missing. Those rows already go to quarantine as `MISSING_VALUE`, so `BAD_FLAGS` stays empty.
 5. **Settled history: no revisions seen. Newest IESO hour: revised (tested 2026-12-04).** A second full pull was compared with the first, about 10 hours later. ECCC: all 440 station-year files (about 3.84 million rows each) are identical, field by field. IESO: the 2015-2025 yearly files are identical. The 2026 file gained 48 rows (two more days) and its last row from the first pull changed: 2 Dec hour-ending 1, Ontario Demand 16,071 MW before and 16,028 MW after (Market Demand 17,962 before and 17,921 after, so about 40 MW). That looks like IESO publishing the newest hours as provisional and revising them soon after; I read that from one row and have not found it documented. Limits of the test: only about 10 hours apart, so it cannot show revisions made weeks or years later. No model uses 2026 demand, and 2015-2025 did not change, so no result is affected. The project still treats one pull of settled history as final, and the newest hours of any pull as provisional. IESO also lists versioned yearly files (see 3), which were not compared.
-6. **Open.** Whether Toronto City still reports hourly: it does through 2025 (about 8,700-8,780 rows a year, 304 of 96,432 hours missing). A zone-weighted multi-station temperature has since been tested (see Results).
+6. **Confirmed for 2015-2025.** Whether Toronto City still reports hourly: it does through 2025 (about 8,700-8,780 rows a year, 304 of 96,432 hours missing). A zone-weighted multi-station temperature has since been tested (see Results).
 7. **Looked at; cause not confirmed.** In 33 of 104,520 hours Market Demand is lower than Ontario Demand (by 2 to 158 MW, under 1% of demand), which IESO's definition (Market Demand = Ontario Demand plus exports) does not allow. All 33 are in 2024-2026 (16, 13 and 4 hours), on a few days, almost all daytime hours-ending 9-20. The difference (exports) has a median of about 2,150 MW; it stayed above 65 MW until 2023 and from 2024 it reaches zero and slightly below in some daytime hours. So the negatives look like the tail of hours with almost no exports, where small timing or metering differences between the two series would show; this is an inference, not confirmed from IESO documentation. No model uses Market Demand, so it does not affect any result. The rows are kept, not quarantined.
 
 Known data gap: IESO has no row for 2025-05-01 hour-ending 1.
@@ -178,7 +178,7 @@ The final table is `hourly_demand_weather` (dbt mart, 96,127 rows, one per UTC h
 | `est_date` | date | | Calendar date on the EST clock. The date that `is_holiday` is looked up on. |
 | `is_holiday` | true/false | | The EST date is one of the 9 Ontario statutory holidays in the `ontario_holidays` seed. |
 
-The clean and quarantine files (`data/clean`, `data/quarantine`) also carry `source_file` and `received_at`. The quarantine files add `reject_reason`, one of `NULL_TIMESTAMP`, `MISSING_VALUE`, `SENTINEL_VALUE`, `OUT_OF_RANGE`, `FLAGGED`, `DUPLICATE_KEY`, `SHORT_ROW`.
+The clean and quarantine files (`data/clean`, `data/quarantine`) also carry `source_file` and `received_at`. The quarantine files add `reject_reason`, one of `NULL_TIMESTAMP`, `MISSING_VALUE`, `SENTINEL_VALUE`, `OUT_OF_RANGE`, `FLAGGED`, `DUPLICATE_KEY`, `SHORT_ROW`, and, in the zonal files only, `ZONE_SUM_MISMATCH` and `NO_DEMAND_MATCH`.
 
 ## Quarantine summary
 
@@ -192,8 +192,6 @@ From the run on 2026-12-04 (`data/profile_report.md`):
 Every other rule (`SENTINEL_VALUE`, `OUT_OF_RANGE`, `DUPLICATE_KEY`, `SHORT_ROW`, `NULL_TIMESTAMP`) rejected nothing on this data. Quarantined weather rows are kept in `data/quarantine/weather.parquet` with their `reject_reason`.
 
 Not a rejection, but a coverage gap: 294 more hourly weather observations do not exist in the ECCC download at all (304 of the 96,432 hours in 2015-2025 have no clean temperature). They cannot be quarantined because there is no row. The hourly mart has 96,127 hours (weather and demand both present); the one demand hour in the weather period with no row is 2025-05-01 hour-ending 1.
-
-Before the duplicate-file rule (see Decisions), the demand quarantine showed 16,082 rows. All were repeat copies of 2026 data, not bad values.
 
 ## Results
 
@@ -450,7 +448,7 @@ The spread barely changes (734 to 736, 757 to 749), so refitting does not follow
 - **The drop as scored is more than noise.** The 2023-2025 intervals as scored (top end 32.2%) lie below the lowest earlier year's value (33.9%, 2020). The weather gain really is smaller in those years before the average error is removed, which is consistent with the level-shift explanation.
 - **What the intervals cover:** which days of that one year were sampled. They do not cover the uncertainty in the fitted models or how much gains differ from year to year, so they are narrower than the true uncertainty.
 
-Limits of this check: the training window grows from 3 to 10 years, so early cuts have less data; each year is one sample and the cuts overlap in their training data, so they are not independent tests; no intervals are given; it uses Toronto temperature, not the weighted multi-station series.
+Limits of this check: the training window grows from 3 to 10 years, so early cuts have less data; each year is one sample and the cuts overlap in their training data, so they are not independent tests; the intervals given above cover only which days were sampled; it uses Toronto temperature, not the weighted multi-station series.
 
 ## Limitations
 
@@ -463,11 +461,13 @@ Limits of this check: the training window grows from 3 to 10 years, so early cut
 - The 2026 demand (8,089 hours at the 2026-12-04 pull) is not used because there is no 2026 weather.
 - **Demand level shift, accepted as a limit and not fitted away.** Demand has run above the model's expectation since 2022, by +414 MW on average in 2023, +742 in 2024 and +1,150 in 2025 for the best model, and the model (trained on 2015-2022) cannot know that. This is about half of the best model's remaining squared error (26% in 2023, 51% in 2024, 70% in 2025). The cause is not in these data. Re-levelling with the previous year's error would have cut test RMSE by 28%, but it was not chosen on validation years and only works if the climb continues, so it is not used. All reported scores include this error, so the weather gain is measured against a model that is already off by the shift. Read the test-year scores as 'on years after the training window', not as a forecast of any later year.
 
-## Next steps
+## Not done
 
-- Season by daylight hours or an annual smooth curve instead of week of year (week of year is done: the weather gain beyond season fell from +0.178 to +0.164).
-- Level shift: decided. It is kept as a stated limitation (see Limitations), not corrected in the model.
-- Weighted multi-station temperature: done (see Results). Not tried: more than a single temperature per zone (for example humidity or wind), or other weights such as population.
-- Rolling-origin check: done, with the level shift removed and intervals on the yearly gains (see Results). Not done: intervals that include the fitted models or year-to-year variation.
-- Point-in-time snapshots: not needed so far. The only revision seen is the newest IESO hour (assumption 5), which no model uses.
-- Station list: a check now fails the run if `config.ECCC_STATIONS` and the coverage output disagree (done). Not done: generating the list, because its folder names are chosen by hand.
+What is left undone, in the order I would take it. Everything else in this project's plan is finished and documented above.
+
+- **Season by daylight hours or an annual smooth curve** instead of week of year. Week of year is done and shrank the weather gain beyond season from +0.178 to +0.164.
+- **More weather than one temperature per zone** (humidity, wind), or other zone weights such as population.
+- **Intervals that include the fitted models and year-to-year variation.** The current intervals cover which days were sampled only.
+- **The level shift.** It is kept as a stated limitation, not corrected (see Limitations). Its validation used in-sample offsets in the validation years, which may favour not re-levelling; that was not tested.
+- **Generating `config.ECCC_STATIONS`** from the coverage output. A check now fails the run if they disagree, but the list is still a hand-kept copy because its folder names are chosen by hand.
+- **Point-in-time snapshots.** Not needed so far: the only revision seen is the newest IESO hour (assumption 5), which no model uses.
