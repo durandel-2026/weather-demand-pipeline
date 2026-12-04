@@ -65,6 +65,7 @@ STEPS = (
     Step("clock-compare", (PY, "-m", "wdp.clock_compare"), "fixed EST vs Toronto local calendar (rebuilds the default clock after)", "analysis"),
     Step("errors", (PY, "-m", "wdp.errors"), "errors by year, season, time of day", "analysis"),
     Step("level-shift", (PY, "-m", "wdp.level_shift"), "does re-levelling help?", "analysis"),
+    Step("level-shift-oos", (PY, "-m", "wdp.level_shift_oos"), "same, with out-of-sample offsets (redo of the validation)", "analysis"),
     Step("raw-vs-clean", (PY, "-m", "wdp.raw_vs_clean"), "what does cleaning change?", "analysis"),
     Step("station-compare", (PY, "-m", "wdp.station_compare"), "Toronto-only vs weighted multi-station", "analysis"),
     Step("rolling-origin", (PY, "-m", "wdp.rolling_origin"), "does the weather gain hold when the cut moves?", "analysis"),
